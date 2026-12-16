@@ -1,0 +1,29 @@
+.hire-form{
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 20px;
+    border-radius: 10px;
+    box-shadow: 0 0 10px grey;
+    width: min(800px, calc(100% - 40px));
+    height: fit-content;
+    margin: 20px auto 0;
+    row-gap: 20px;
+    padding-bottom: 100px;
+}
+
+.hire-form-input{
+    display: flex;
+    width: 80%;
+    left: 10%;
+    margin: auto 0;
+    position: relative;
+    height: 40px;
+    font-size: 15pt;
+}
+
+.hire-form h1 { text-align: center; margin: 0; }
+.hire-form-field { width: 80%; margin: 0 auto; }
+.hire-form-field .hire-form-input { width: 100%; left: auto; }
+.form-error { color: #b00020; }
+

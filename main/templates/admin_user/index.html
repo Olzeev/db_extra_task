@@ -1,0 +1,20 @@
+
+{% extends "admin_user/header.html" %}
+{% load static %}
+
+{% block extra_css %}
+    <link rel="stylesheet" href="{% static 'main/css/admin/style.css' %}">
+{% endblock %}
+
+{% block content %}
+    <div class="field-grid">
+        {% for field in fields %}
+            <a class="main-field-tile" href="{% url 'admin_main' field_id=field.pk %}">
+                <h3>{{ field.field_name }}</h3>
+                <p>{{ field.latitude }}, {{ field.longitude }}</p>
+            </a>
+        {% empty %}
+            <p>Месторождения не найдены.</p>
+        {% endfor %}
+    </div>
+{% endblock %}

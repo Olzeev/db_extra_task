@@ -1,0 +1,26 @@
+
+{% extends "admin_user/header.html" %}
+{% load static %}
+
+{% block extra_css %}
+    <link rel="stylesheet" href="{% static 'main/css/admin/hire_employee.css' %}">
+{% endblock %}
+
+{% block content %}
+<form method="post" class="hire-form">
+    {% csrf_token %}
+    <h1>Прием на работу</h1>
+    {% for error in form.non_field_errors %}<p class="form-error">{{ error }}</p>{% endfor %}
+    {% for form_field in form %}
+        <div class="hire-form-field">
+            <label for="{{ form_field.id_for_label }}">{{ form_field.label }}</label>
+            {{ form_field }}
+            {% if form_field.name == 'schedule' and not form_field.field.queryset.exists %}
+                <p>В справочнике пока нет графиков работы.</p>
+            {% endif %}
+            {% for error in form_field.errors %}<p class="form-error">{{ error }}</p>{% endfor %}
+        </div>
+    {% endfor %}
+    <button class="hire-form-input" type="submit" style="justify-content: center;">Принять</button>
+</form>
+{% endblock %}

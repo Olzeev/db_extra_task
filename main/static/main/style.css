@@ -1,0 +1,97 @@
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    font-family: Arial, sans-serif;
+}
+
+header {
+    display: flex;
+    background-color: white;
+    width: 100%;
+    height: 70px;
+    margin: 0 auto;
+    box-shadow: 0 0 5px grey;
+    padding: 1%;
+    position: relative;
+}
+
+.header-title {
+    margin: 0;
+    position: relative;
+    left: 20px;
+}
+
+.header-title a {
+    color: inherit;
+    text-decoration: none;
+}
+
+.header-right {
+    position: absolute;
+    right: 20px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+
+.header-right form {
+    margin: 0;
+}
+
+.page-content {
+    padding: 20px;
+}
+
+.field-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.main-field-tile {
+    display: block;
+    min-height: 200px;
+    padding: 16px;
+    border: 2px solid black;
+    border-radius: 10px;
+    color: inherit;
+    text-decoration: none;
+}
+
+.login-page {
+    display: flex;
+    min-height: 100vh;
+    align-items: center;
+    justify-content: center;
+    background: #f5f5f5;
+}
+
+.login-form {
+    display: flex;
+    width: min(400px, 90%);
+    flex-direction: column;
+    gap: 12px;
+    padding: 32px;
+    border-radius: 12px;
+    background: white;
+    box-shadow: 0 2px 12px rgb(0 0 0 / 15%);
+}
+
+.login-form input,
+.login-form button {
+    padding: 10px 12px;
+    font: inherit;
+}
+
+.login-form button {
+    cursor: pointer;
+}
+
+.login-error {
+    color: #b00020;
+}

@@ -1,0 +1,38 @@
+.employee-list-block {
+    width: min(800px, calc(100% - 40px));
+    margin: 20px auto 0;
+}
+
+.employee-tile {
+    display: block;
+    border-radius: 10px;
+    box-shadow: 0 0 5px grey;
+    width: 100%;
+    min-height: 60px;
+    margin-top: 1em;
+    padding: 10px;
+}
+
+.employee-tile-title {
+    margin: 0;
+}
+
+.employee-tile-hire {
+    display: grid;
+    place-items: center;
+}
+
+.employee-tile-details {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 4px;
+}
+
+.employee-tile-positions {
+    overflow-wrap: anywhere;
+}
+
+.employee-tile-birth-date {
+    white-space: nowrap;
+}

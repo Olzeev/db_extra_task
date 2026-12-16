@@ -1,0 +1,26 @@
+
+{% extends "admin_user/header.html" %}
+{% load static %}
+
+{% block extra_css %}
+    <link rel="stylesheet" href="{% static 'main/css/admin/employees_list.css' %}">
+{% endblock %}
+
+{% block content %}
+    <div class="employee-list-block">
+        <a class="employee-tile employee-tile-hire" href="{% url 'admin_hire_employee' %}?field_id={{ field.field_id }}">
+            <h3 class="employee-tile-title">Принять сотрудника на работу</h3>
+        </a>
+        {% for employee in employees %}
+            <a class="employee-tile" href="{% url 'admin-employee-card' employee_id=employee.employee_id %}">
+                <h3 class="employee-tile-title">{{ employee.employee_name }}</h3>
+                <div class="employee-tile-details">
+                    <span class="employee-tile-positions">{{ employee.current_position_names|join:", " }}</span>
+                    <span class="employee-tile-birth-date">{{ employee.birth_dt }}</span>
+                </div>
+            </a>
+        {% endfor %}
+    </div>
+    
+    
+{% endblock %}

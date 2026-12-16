@@ -1,0 +1,54 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Добыча полезных ископаемых{% endblock %}</title>
+    <link rel="stylesheet" href="{% static 'main/css/admin/header.css' %}">
+    {% block extra_css %}{% endblock %}
+</head>
+<body>
+    <header>
+        {% if field %}
+            <h2 class="header-title">
+                <a href="{% url 'index' %}">
+                    &lsaquo; {{ field.field_name }}
+                </a>
+            </h2>
+            <h2 class="header-title">
+                <a href="{% url 'admin_main' field_id=field.pk %}">
+                    Смены
+                </a>
+            </h2>
+            <h2 class="header-title">
+                <a href="{% url 'admin_employees_list' field_id=field.pk %}">
+                    Сотрудники
+                </a>
+            </h2>
+        {% else %}
+            <h2 class="header-title">
+                <a href="{% url 'index' %}">Добыча полезных ископаемых</a>
+            </h2>
+        {% endif %}
+
+        {% if user.is_authenticated %}
+            <div class="header-right">
+                <span>{{ user.get_username }}</span>
+                <form method="post" action="{% url 'logout' %}">
+                    {% csrf_token %}
+                    <button type="submit">Выйти</button>
+                </form>
+            </div>
+        {% endif %}
+    </header>
+    <main>
+        {% block content %}{% endblock %}
+    </main>
+    
+    
+
+    <script src="{% static 'main/js/main.js' %}"></script>
+    {% block extra_js %}{% endblock %}
+</body>
+</html>

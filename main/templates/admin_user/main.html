@@ -1,0 +1,18 @@
+{% extends "admin_user/header.html" %}
+
+{% block title %}Рабочие смены{% endblock %}
+{% load static %}
+{% block extra_css %}
+    <link rel="stylesheet" href="{% static 'main/css/admin/main.css' %}">
+{% endblock %}
+{% block content %}
+<body>
+    <h1>Рабочие смены</h1>
+
+    {% for shift in shifts %}
+        <p>Смена №{{ shift.pk }}</p>
+    {% empty %}
+        <p>Рабочие смены не найдены.</p>
+    {% endfor %}
+</body>
+{% endblock %}

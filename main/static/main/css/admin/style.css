@@ -1,0 +1,16 @@
+
+.field-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 20px;
+    padding: 20px;
+}
+
+.main-field-tile {
+    background-color: white;
+    display: block;
+    border-radius: 10px;
+    box-shadow: 0 0 5px grey;
+    height: 150px;
+    padding: 20px;
+}

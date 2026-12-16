@@ -1,0 +1,35 @@
+
+{% extends "admin_user/header.html" %}
+{% load static %}
+
+{% block extra_css %}
+    <link rel="stylesheet" href="{% static 'main/css/admin/employee_card.css' %}">
+{% endblock %}
+
+{% block content %}
+    
+<h1 class="emp-card-title">{{ employee.employee_name }}, {{ employee.birth_dt|date:"d.m.Y" }}, {% if employee.gender == 'M' %} Муж. {% else %} Жен. {% endif %}</h1>
+<h3 class="emp-card-title">{{ employee.phone }}</h3>
+{% if employee.email %}
+    <h3>{{ employee.email }}</h3>
+{% else %}
+    <h3>Электронная почта не указана</h3>
+{% endif %}
+{% for employment in employments %}
+    <div class="emp-card-emp-tile">
+        <div style="display: flex">
+            <a href="{% url 'admin-position-card' position_id=employment.position.position_id %}">
+                <h3>{{ employment.position.position_name }}</h3>
+            </a>
+            <h3 style="position: absolute; right: 20px">{{ employment.assumption_dt|date:"d.m.Y"  }} - {{ employment.expiration_dt|date:"d.m.Y"  }}</h3>
+        </div>
+        <a href="{% url 'admin_main' field_id=employment.field.field_id %}">
+            {{ employment.field.field_name }}
+        </a>
+        <p>График работы: {{ employment.scheduleemployment_set.all.0.schedule.schedule_type|default:"не указан" }} 
+            ({{ employment.scheduleemployment_set.all.0.schedule.work_day_start_time}} - {{ employment.scheduleemployment_set.all.0.schedule.work_day_end_time}}){% if employment.scheduleemployment_set.all.0.schedule.is_night_shift %}, Ночная смена
+            {% endif %}
+        </p>
+    </div>
+{% endfor %}
+{% endblock %}
