@@ -27,3 +27,31 @@
 .hire-form-field .hire-form-input { width: 100%; left: auto; }
 .form-error { color: #b00020; }
 
+.hire-form-actions {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    width: 80%;
+    margin: 0 auto;
+}
+
+.hire-form-actions button {
+    flex: 1;
+    min-height: 40px;
+    font-size: 15pt;
+}
+
+.employee-picker {
+    padding: 8px;
+    border: 1px solid grey;
+    border-radius: 6px;
+}
+
+.employee-picker-search {
+    margin-bottom: 8px;
+}
+
+.employee-picker select {
+    height: auto;
+}
+

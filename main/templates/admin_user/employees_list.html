@@ -12,7 +12,7 @@
             <h3 class="employee-tile-title">Принять сотрудника на работу</h3>
         </a>
         {% for employee in employees %}
-            <a class="employee-tile" href="{% url 'admin-employee-card' employee_id=employee.employee_id %}">
+            <a class="employee-tile" href="{% url 'admin-employee-card' employee_id=employee.employee_id %}?field_id={{ field.pk }}">
                 <h3 class="employee-tile-title">{{ employee.employee_name }}</h3>
                 <div class="employee-tile-details">
                     <span class="employee-tile-positions">{{ employee.current_position_names|join:", " }}</span>

@@ -1,0 +1,40 @@
+.shift-pagination {
+    display: flex;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin: 20px 0;
+}
+
+.shift-pagination a {
+    padding: 6px 12px;
+    border: 1px solid grey;
+    border-radius: 6px;
+}
+
+.shift-day {
+    margin: 24px 0;
+}
+
+.shift-day h2 {
+    margin-bottom: 8px;
+}
+
+.shift-day-empty {
+    margin: 0;
+    color: #555;
+}
+
+.shift-tile {
+    margin-top: 10px;
+}
+
+.shift-tile-past {
+    background: #e2e4e6;
+    color: #303438;
+}
+
+.shift-tile-absence {
+    border: 2px dashed #73777b;
+    box-shadow: none;
+}

@@ -21,6 +21,13 @@
             {% for error in form_field.errors %}<p class="form-error">{{ error }}</p>{% endfor %}
         </div>
     {% endfor %}
-    <button class="hire-form-input" type="submit" style="justify-content: center;">Принять</button>
+    <div class="hire-form-actions">
+        <button type="submit">Принять</button>
+        {% if field %}
+            <a href="{% url 'admin_employees_list' field_id=field.pk %}">Отмена</a>
+        {% else %}
+            <a href="{% url 'index' %}">Отмена</a>
+        {% endif %}
+    </div>
 </form>
 {% endblock %}

@@ -7,21 +7,32 @@
 {% endblock %}
 
 {% block content %}
-    
-<h1 class="emp-card-title">{{ employee.employee_name }}, {{ employee.birth_dt|date:"d.m.Y" }}, {% if employee.gender == 'M' %} Муж. {% else %} Жен. {% endif %}</h1>
+{% if field %}
+    <p><a href="{% url 'admin_employees_list' field_id=field.pk %}">‹ К списку сотрудников</a></p>
+{% endif %}
+<h1 class="emp-card-title">{{ employee.employee_name }}, {{ employee.birth_dt }}, {% if employee.gender == 'M' %} Муж. {% else %} Жен. {% endif %}</h1>
 <h3 class="emp-card-title">{{ employee.phone }}</h3>
 {% if employee.email %}
     <h3>{{ employee.email }}</h3>
 {% else %}
     <h3>Электронная почта не указана</h3>
 {% endif %}
+{% if single_current_employment %}
+    <a href="{% url 'admin-employee-transfer' employee_id=employee.pk %}?employment_id={{ single_current_employment.pk }}" class="emp-card-transfer-button">
+        <h2>Перевести сотрудника</h2>
+    </a>
+    <a href="{% url 'admin-employee-dismiss' employee_id=employee.pk employment_id=single_current_employment.pk %}" class="emp-card-transfer-button dismiss-action">
+        <h2>Уволить сотрудника</h2>
+    </a>
+{% endif %}
+
 {% for employment in employments %}
     <div class="emp-card-emp-tile">
         <div style="display: flex">
             <a href="{% url 'admin-position-card' position_id=employment.position.position_id %}">
                 <h3>{{ employment.position.position_name }}</h3>
             </a>
-            <h3 style="position: absolute; right: 20px">{{ employment.assumption_dt|date:"d.m.Y"  }} - {{ employment.expiration_dt|date:"d.m.Y"  }}</h3>
+            <h3 style="position: absolute; right: 20px">{{ employment.assumption_dt }} — {{ employment.expiration_dt }}</h3>
         </div>
         <a href="{% url 'admin_main' field_id=employment.field.field_id %}">
             {{ employment.field.field_name }}
@@ -30,6 +41,10 @@
             ({{ employment.scheduleemployment_set.all.0.schedule.work_day_start_time}} - {{ employment.scheduleemployment_set.all.0.schedule.work_day_end_time}}){% if employment.scheduleemployment_set.all.0.schedule.is_night_shift %}, Ночная смена
             {% endif %}
         </p>
+        {% if employment.is_current and not single_current_employment %}
+            <p><a href="{% url 'admin-employee-transfer' employee_id=employee.pk %}?employment_id={{ employment.pk }}">Перевести с этой должности</a></p>
+            <p><a href="{% url 'admin-employee-dismiss' employee_id=employee.pk employment_id=employment.pk %}" class="dismiss-action">Уволить с этой должности</a></p>
+        {% endif %}
     </div>
 {% endfor %}
 {% endblock %}

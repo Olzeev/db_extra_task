@@ -1,0 +1,34 @@
+{% extends "admin_user/header.html" %}
+{% load static %}
+
+{% block title %}Назначить смену{% endblock %}
+
+{% block extra_css %}
+    <link rel="stylesheet" href="{% static 'main/css/admin/hire_employee.css' %}">
+{% endblock %}
+
+{% block content %}
+<form method="post" class="hire-form">
+    {% csrf_token %}
+    <h1>Назначить смену</h1>
+    <p class="hire-form-field">Месторождение: {{ field.field_name }}</p>
+    {% for form_field in form %}
+        <div class="hire-form-field">
+            {{ form_field.label_tag }}
+            {% if form_field.name == 'employment' %}
+                {% include "admin_user/employee_picker.html" %}
+            {% else %}
+                {{ form_field }}
+            {% endif %}
+            {% if form_field.name == 'end_time' %}
+                <small>Если время окончания раньше начала, смена закончится на следующий день.</small>
+            {% endif %}
+            {% for error in form_field.errors %}<p class="form-error">{{ error }}</p>{% endfor %}
+        </div>
+    {% endfor %}
+    <div class="hire-form-actions">
+        <button type="submit">Назначить</button>
+        <a href="{% url 'admin_main' field_id=field.pk %}">Отмена</a>
+    </div>
+</form>
+{% endblock %}

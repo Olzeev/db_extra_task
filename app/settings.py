@@ -120,6 +120,7 @@ AUTH_PASSWORD_VALIDATORS = [
 # https://docs.djangoproject.com/en/6.1/topics/i18n/
 
 LANGUAGE_CODE = 'en-us'
+FORMAT_MODULE_PATH = 'app.formats'
 
 TIME_ZONE = 'Europe/Moscow'
 

@@ -1,0 +1,29 @@
+{% extends "admin_user/header.html" %}
+{% load static %}
+
+{% block title %}Увольнение сотрудника{% endblock %}
+
+{% block extra_css %}
+    <link rel="stylesheet" href="{% static 'main/css/admin/hire_employee.css' %}">
+{% endblock %}
+
+{% block content %}
+<form method="post" class="hire-form">
+    {% csrf_token %}
+    <h1>Увольнение сотрудника</h1>
+    <div class="hire-form-field">
+        {{ employee.employee_name }} — {{ employment.position.position_name }},
+        {{ field.field_name }}
+    </div>
+    <div class="hire-form-field">
+        {{ form.dismissal_date.label_tag }}
+        {{ form.dismissal_date }}
+        <p>Дата увольнения — последний день работы.</p>
+        {% for error in form.dismissal_date.errors %}<p class="form-error">{{ error }}</p>{% endfor %}
+    </div>
+    <div class="hire-form-actions">
+        <button type="submit" class="dismiss-action">Уволить</button>
+        <a href="{{ card_url }}">Отмена</a>
+    </div>
+</form>
+{% endblock %}

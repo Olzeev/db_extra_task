@@ -10,27 +10,16 @@
 </head>
 <body>
     <header>
-        {% if field %}
-            <h2 class="header-title">
-                <a href="{% url 'index' %}">
-                    &lsaquo; {{ field.field_name }}
-                </a>
-            </h2>
-            <h2 class="header-title">
-                <a href="{% url 'admin_main' field_id=field.pk %}">
-                    Смены
-                </a>
-            </h2>
-            <h2 class="header-title">
-                <a href="{% url 'admin_employees_list' field_id=field.pk %}">
-                    Сотрудники
-                </a>
-            </h2>
-        {% else %}
-            <h2 class="header-title">
-                <a href="{% url 'index' %}">Добыча полезных ископаемых</a>
-            </h2>
-        {% endif %}
+        <nav class="header-nav" aria-label="Основная навигация">
+            {% with page=request.resolver_match.url_name %}
+                <a href="{% url 'index' %}"{% if page == 'index' %} aria-current="page"{% endif %}>Месторождения</a>
+                {% if field %}
+                    <span class="header-field">{{ field.field_name }}</span>
+                    <a href="{% url 'admin_main' field_id=field.pk %}"{% if page == 'admin_main' %} aria-current="page"{% endif %}>Смены</a>
+                    <a href="{% url 'admin_employees_list' field_id=field.pk %}"{% if page == 'admin_employees_list' %} aria-current="page"{% endif %}>Сотрудники</a>
+                {% endif %}
+            {% endwith %}
+        </nav>
 
         {% if user.is_authenticated %}
             <div class="header-right">
