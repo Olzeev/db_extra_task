@@ -1,6 +1,7 @@
 from datetime import date, datetime, time, timedelta
 
 from django import forms
+from django.db.models import Q
 from django.utils import timezone
 from .models_mssql import CareerPosition, Employee, Employment, Field, WorkSchedule
 
@@ -17,13 +18,16 @@ class EmployeeAssignmentForm(forms.Form):
         empty_label='Выберите сотрудника',
         widget=forms.Select(attrs={'size': 5}),
     )
-    def __init__(self, *args, field, **kwargs):
+    def __init__(self, *args, field, existing_employment_id=None, **kwargs):
         super().__init__(*args, **kwargs)
         today = timezone.localdate()
+        available = Q(assumption_dt__lte=today, expiration_dt__gte=today)
+        if existing_employment_id is not None:
+            available |= Q(pk=existing_employment_id)
         employee_field = self.fields['employment']
         employee_field.queryset = (
             Employment.objects.using('mssql')
-            .filter(field=field, assumption_dt__lte=today, expiration_dt__gte=today)
+            .filter(available, field=field)
             .select_related('employee', 'position')
             .order_by('employee__employee_name', 'position__position_name', '-assumption_dt')
         )

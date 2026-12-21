@@ -1,0 +1,32 @@
+{% extends "admin_user/header.html" %}
+{% load static %}
+
+{% block title %}{% if confirm_delete %}Удалить смену{% else %}Карточка смены{% endif %}{% endblock %}
+
+{% block extra_css %}
+    <link rel="stylesheet" href="{% static 'main/css/admin/hire_employee.css' %}">
+{% endblock %}
+
+{% block content %}
+<section class="hire-form">
+    <h1>{% if confirm_delete %}Удалить смену?{% else %}Карточка смены{% endif %}</h1>
+    <div class="hire-form-field">
+        <strong>{{ shift.employee.employee_name }}</strong>
+        <div>{{ shift.requirement.position.position_name }} · {{ field.field_name }}</div>
+        <p>{{ shift.shift_start_dt }} — {{ shift.shift_end_dt }}</p>
+    </div>
+    {% if confirm_delete %}
+        <form method="post" class="hire-form-actions">
+            {% csrf_token %}
+            <button type="submit" class="dismiss-action">Удалить смену</button>
+            <a href="{% url 'admin_shift_card' field_id=field.pk shift_id=shift.pk %}">Отмена</a>
+        </form>
+    {% else %}
+        <div class="hire-form-actions">
+            <a href="{% url 'admin_edit_shift' field_id=field.pk shift_id=shift.pk %}">Редактировать</a>
+            <a href="{% url 'admin_delete_shift' field_id=field.pk shift_id=shift.pk %}" class="dismiss-action">Удалить</a>
+        </div>
+        <a class="hire-form-field" href="{% url 'admin_main' field_id=field.pk %}?day={{ shift.shift_dt|date:'Y-m-d' }}">‹ К списку смен</a>
+    {% endif %}
+</section>
+{% endblock %}

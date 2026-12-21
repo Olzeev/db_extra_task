@@ -65,7 +65,8 @@
             <section class="shift-day">
                 <h2>{{ day }} · {% language 'ru' %}{{ day|date:'l' }}{% endlanguage %}</h2>
                 {% for entry in entries %}
-                    <article class="employee-tile shift-tile{% if entry.is_past %} shift-tile-past{% endif %}{% if entry.is_absence %} shift-tile-absence{% endif %}">
+                    <a class="employee-tile shift-tile{% if entry.is_past %} shift-tile-past{% endif %}{% if entry.is_absence %} shift-tile-absence{% endif %}"
+                       href="{% if entry.is_absence %}{% url 'admin_absence_card' field_id=field.pk absence_id=entry.absence_id %}{% else %}{% url 'admin_shift_card' field_id=field.pk shift_id=entry.shift_id %}{% endif %}">
                         <h3 class="employee-tile-title">{{ entry.name }}</h3>
                         <div class="employee-tile-details">
                             <span class="employee-tile-positions">{{ entry.position }}</span>
@@ -81,7 +82,7 @@
                         {% if entry.is_absence %}
                             <div class="employee-tile-details">{{ entry.start|date:'d/m/Y' }} — {{ entry.last_day }}</div>
                         {% endif %}
-                    </article>
+                    </a>
                 {% empty %}
                     <p class="shift-day-empty">{% if search or kind or selected_position %}Подходящих записей нет.{% else %}Смен и отсутствий нет.{% endif %}</p>
                 {% endfor %}

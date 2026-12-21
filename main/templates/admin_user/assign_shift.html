@@ -1,7 +1,7 @@
 {% extends "admin_user/header.html" %}
 {% load static %}
 
-{% block title %}Назначить смену{% endblock %}
+{% block title %}{% if shift %}Редактировать смену{% else %}Назначить смену{% endif %}{% endblock %}
 
 {% block extra_css %}
     <link rel="stylesheet" href="{% static 'main/css/admin/hire_employee.css' %}">
@@ -10,8 +10,12 @@
 {% block content %}
 <form method="post" class="hire-form">
     {% csrf_token %}
-    <h1>Назначить смену</h1>
+    <h1>{% if shift %}Редактировать смену{% else %}Назначить смену{% endif %}</h1>
     <p class="hire-form-field">Месторождение: {{ field.field_name }}</p>
+    {% if shift and not form.employment.value %}
+        <p class="hire-form-field">Текущий сотрудник: {{ shift.employee.employee_name }}. Выберите трудоустройство для этой смены.</p>
+    {% endif %}
+    {% for error in form.non_field_errors %}<p class="hire-form-field form-error">{{ error }}</p>{% endfor %}
     {% for form_field in form %}
         <div class="hire-form-field">
             {{ form_field.label_tag }}
@@ -27,8 +31,13 @@
         </div>
     {% endfor %}
     <div class="hire-form-actions">
-        <button type="submit">Назначить</button>
-        <a href="{% url 'admin_main' field_id=field.pk %}">Отмена</a>
+        {% if shift %}
+            <button type="submit">Сохранить</button>
+            <a href="{% url 'admin_shift_card' field_id=field.pk shift_id=shift.pk %}">Отмена</a>
+        {% else %}
+            <button type="submit">Назначить</button>
+            <a href="{% url 'admin_main' field_id=field.pk %}">Отмена</a>
+        {% endif %}
     </div>
 </form>
 {% endblock %}

@@ -79,6 +79,7 @@ def field_calendar(field, requested_day, *, search="", kind="", position_id=""):
             start = timezone.localtime(shift.shift_start_dt)
             end = timezone.localtime(shift.shift_end_dt)
             days[shift.shift_dt].append({
+                "shift_id": shift.pk,
                 "name": shift.employee.employee_name,
                 "position": shift.requirement.position.position_name,
                 "start": start,
@@ -95,6 +96,7 @@ def field_calendar(field, requested_day, *, search="", kind="", position_id=""):
                 }
                 if position_names:
                     entries.append({
+                        "absence_id": absence.pk,
                         "name": absence.employee.employee_name,
                         "position": ", ".join(sorted(position_names)),
                         "start": start,

@@ -1,7 +1,7 @@
 {% extends "admin_user/header.html" %}
 {% load static %}
 
-{% block title %}Назначить отсутствие{% endblock %}
+{% block title %}{% if absence %}Редактировать отсутствие{% else %}Назначить отсутствие{% endif %}{% endblock %}
 
 {% block extra_css %}
     <link rel="stylesheet" href="{% static 'main/css/admin/hire_employee.css' %}">
@@ -10,8 +10,9 @@
 {% block content %}
 <form method="post" class="hire-form">
     {% csrf_token %}
-    <h1>Назначить отсутствие</h1>
+    <h1>{% if absence %}Редактировать отсутствие{% else %}Назначить отсутствие{% endif %}</h1>
     <p class="hire-form-field">Месторождение: {{ field.field_name }}</p>
+    {% for error in form.non_field_errors %}<p class="hire-form-field form-error">{{ error }}</p>{% endfor %}
     {% for form_field in form %}
         <div class="hire-form-field">
             {{ form_field.label_tag }}
@@ -24,8 +25,13 @@
         </div>
     {% endfor %}
     <div class="hire-form-actions">
-        <button type="submit">Назначить</button>
-        <a href="{% url 'admin_main' field_id=field.pk %}">Отмена</a>
+        {% if absence %}
+            <button type="submit">Сохранить</button>
+            <a href="{% url 'admin_absence_card' field_id=field.pk absence_id=absence.pk %}">Отмена</a>
+        {% else %}
+            <button type="submit">Назначить</button>
+            <a href="{% url 'admin_main' field_id=field.pk %}">Отмена</a>
+        {% endif %}
     </div>
 </form>
 {% endblock %}
