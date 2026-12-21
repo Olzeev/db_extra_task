@@ -3,11 +3,11 @@ from datetime import timedelta
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import get_object_or_404, render, redirect
 from django.db import IntegrityError, transaction
-from django.db.models import Prefetch
+from django.db.models import Prefetch, Q
 from django.contrib.auth.decorators import user_passes_test
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods
-from .forms import AssignAbsenceForm, AssignShiftForm, DismissEmployeeForm, HireEmployeeForm, TransferEmployeeForm
+from .forms import AssignAbsenceForm, AssignShiftForm, DismissEmployeeForm, EmploymentForm, HireEmployeeForm, TransferEmployeeForm
 from .models_mssql import Absence, CareerPosition, Employee, EmployeesRequirement, Employment, Field, ScheduleEmployment, WorkSchedule, WorkShift
 from .shift_calendar import field_calendar
 from django.utils import timezone
@@ -24,7 +24,12 @@ def admin_main(request, field_id):
     field = get_object_or_404(Field.objects.using("mssql"), pk=field_id)
     return render(request, "admin_user/main.html", {
         "field": field,
-        **field_calendar(field, request.GET.get("day", "")),
+        **field_calendar(
+            field, request.GET.get("day", ""),
+            search=request.GET.get("q", "").strip()[:100],
+            kind=request.GET.get("kind", ""),
+            position_id=request.GET.get("position", ""),
+        ),
     })
 
 
@@ -123,60 +128,119 @@ def admin_assign_absence(request, field_id):
 
 @login_required
 def admin_employees_list(request, field_id):
+    field = get_object_or_404(Field.objects.using("mssql"), pk=field_id)
     today = timezone.localdate()
-    current_employments = Employment.objects.using("mssql").filter(
-        field_id=field_id,
-        assumption_dt__lte=today,
-        expiration_dt__gte=today,
-    )
+    scope = "all" if request.GET.get("scope") == "all" else "active"
+    search = request.GET.get("q", "").strip()[:100]
+    employments = Employment.objects.using("mssql").filter(field=field)
+    if scope == "active":
+        employments = employments.filter(assumption_dt__lte=today, expiration_dt__gte=today)
+
     employees = (
-        Employee.objects
-        .using("mssql")
-        .filter(pk__in=current_employments.values("employee_id"))
+        Employee.objects.using("mssql")
+        .filter(pk__in=employments.values("employee_id"))
+        .order_by("employee_name", "pk")
         .prefetch_related(
             Prefetch(
                 "employment_set",
-                queryset=current_employments.select_related("position").order_by("position__position_name"),
-                to_attr="current_employments",
+                queryset=employments.select_related("position").order_by("position__position_name"),
+                to_attr="field_employments",
             )
         )
     )
+    for word in search.split():
+        employees = employees.filter(employee_name__icontains=word)
+
     for employee in employees:
-        employee.current_position_names = list(dict.fromkeys(
-            employment.position.position_name for employment in employee.current_employments
+        current = [
+            job for job in employee.field_employments
+            if job.assumption_dt <= today <= job.expiration_dt
+        ]
+        employee.is_current = bool(current)
+        employee.position_names = list(dict.fromkeys(
+            job.position.position_name for job in (current or employee.field_employments)
         ))
 
     return render(request, 'admin_user/employees_list.html', context={
-        "field": Field.objects.using("mssql").get(pk=field_id), 
-        "employees": employees
+        "field": field,
+        "employees": employees,
+        "scope": scope,
+        "search": search,
     })
 
 @login_required
-def admin_hire_employee(request):
+@require_http_methods(["GET", "POST"])
+def admin_hire_employee(request, employee_id=None):
     field_id = request.GET.get('field_id', '')
     field = Field.objects.using('mssql').filter(pk=int(field_id)).first() if field_id.isdecimal() else None
-    form = HireEmployeeForm(request.POST if request.method == 'POST' else None, initial={'field': field})
-    if request.method == 'POST' and form.is_valid():
+    employee = None
+    card_url = None
+    post_data = request.POST if request.method == 'POST' else None
+    today = timezone.localdate()
+    employee_queryset = Employee.objects.using('mssql')
+    if employee_id is not None:
+        employee = get_object_or_404(employee_queryset, pk=employee_id)
+        employments = Employment.objects.using('mssql').filter(employee=employee)
+        card_url = reverse('admin-employee-card', kwargs={'employee_id': employee.pk})
+        if employments.filter(assumption_dt__lte=today, expiration_dt__gte=today).exists():
+            return redirect(card_url)
+
+        previous = (
+            employments.filter(expiration_dt__lt=today).select_related('field')
+            .order_by('-expiration_dt', '-pk').first()
+        )
+        schedule_id = None
+        if previous:
+            field = field or previous.field
+            schedule_id = previous.scheduleemployment_set.using('mssql').values_list(
+                'schedule_id', flat=True,
+            ).first()
+        form = EmploymentForm(post_data, initial={'field': field, 'schedule': schedule_id})
+    else:
+        form = HireEmployeeForm(post_data, initial={'field': field})
+
+    if form.is_valid():
         data = form.cleaned_data
         try:
             with transaction.atomic(using='mssql'):
-                employee = Employee.objects.using('mssql').create(
-                    employee_name=data['employee_name'], birth_dt=data['birth_dt'],
-                    gender=data['gender'], phone=data['phone'], email=data['email'] or None,
-                )
-                employment = Employment.objects.using('mssql').create(
-                    employee=employee, field=data['field'], position=data['position'],
-                    assumption_dt=data['assumption_dt'], expiration_dt=data['expiration_dt'],
-                )
-                ScheduleEmployment.objects.using('mssql').create(
-                    employment=employment, schedule=data['schedule'],
-                    start_dt=data['assumption_dt'], end_dt=data['expiration_dt'],
-                )
+                if employee is not None:
+                    hire_employee = get_object_or_404(employee_queryset.select_for_update(), pk=employee.pk)
+                    if employments.filter(
+                        Q(assumption_dt__lte=today, expiration_dt__gte=today)
+                        | Q(assumption_dt__lte=data['expiration_dt'], expiration_dt__gte=data['assumption_dt'])
+                    ).exists():
+                        form.add_error(None, 'У сотрудника уже есть действующее или пересекающееся трудоустройство.')
+                else:
+                    hire_employee = employee_queryset.create(
+                        employee_name=data['employee_name'], birth_dt=data['birth_dt'],
+                        gender=data['gender'], phone=data['phone'], email=data['email'] or None,
+                    )
+
+                if not form.errors:
+                    employment = Employment.objects.using('mssql').create(
+                        employee=hire_employee, field=data['field'], position=data['position'],
+                        assumption_dt=data['assumption_dt'], expiration_dt=data['expiration_dt'],
+                    )
+                    ScheduleEmployment.objects.using('mssql').create(
+                        employment=employment, schedule=data['schedule'],
+                        start_dt=data['assumption_dt'], end_dt=data['expiration_dt'],
+                    )
         except IntegrityError:
-            form.add_error(None, 'Не удалось сохранить данные: проверьте уникальность телефона и email и ограничения базы.')
+            if employee is None:
+                form.check_duplicate_contacts(data)
+            if not form.errors:
+                form.add_error(None, 'Не удалось сохранить трудоустройство. Проверьте данные.')
         else:
-            return redirect('admin_employees_list', field_id=data['field'].pk)
-    return render(request, 'admin_user/hire_employee.html', {'field': field, 'form': form})
+            if not form.errors:
+                if card_url:
+                    return redirect(card_url)
+                return redirect('admin_employees_list', field_id=data['field'].pk)
+    return render(request, 'admin_user/hire_employee.html', {
+        'field': field,
+        'form': form,
+        'rehire_employee': employee,
+        'card_url': card_url,
+    })
 
 
 @login_required
@@ -204,6 +268,7 @@ def admin_employee_card(request, employee_id):
         "field": field,
         "employments": employments,
         "single_current_employment": active[0] if len(active) == 1 else None,
+        "can_hire": not active,
     })
 
 @login_required

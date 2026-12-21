@@ -3,6 +3,41 @@
     margin: 20px auto 0;
 }
 
+.list-tabs,
+.list-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+    margin: 20px 0;
+}
+
+.list-tabs a {
+    padding: 8px 12px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+}
+
+.list-tabs [aria-current="page"] {
+    background: #e2e4e6;
+}
+
+.list-filters label {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+}
+
+.list-filters :is(input[type="search"], select, button) {
+    min-height: 36px;
+    max-width: 100%;
+    font: inherit;
+}
+
+.list-filters a {
+    padding: 8px 0;
+}
+
 .employee-tile {
     display: block;
     border-radius: 10px;

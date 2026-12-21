@@ -1,13 +1,13 @@
 from collections import defaultdict
 from datetime import date, timedelta
 
-from django.db.models import Max, Min
+from django.db.models import Max, Min, Q
 from django.utils import timezone
 
-from .models_mssql import Absence, Employment, WorkShift
+from .models_mssql import Absence, CareerPosition, Employment, WorkShift
 
 
-def field_calendar(field, requested_day):
+def field_calendar(field, requested_day, *, search="", kind="", position_id=""):
     now = timezone.localtime()
     today = now.date()
     shifts = WorkShift.objects.using("mssql").filter(requirement__field=field)
@@ -17,10 +17,20 @@ def field_calendar(field, requested_day):
 
     jobs = defaultdict(list)
     field_jobs = Employment.objects.using("mssql").filter(field=field)
-    for employee_id, start, end, position in field_jobs.values_list(
-        "employee_id", "assumption_dt", "expiration_dt", "position__position_name",
+    positions = list(
+        CareerPosition.objects.using("mssql").filter(
+            Q(pk__in=field_jobs.values("position_id"))
+            | Q(pk__in=shifts.values("requirement__position_id"))
+        ).order_by("position_name").values_list("pk", "position_name")
+    )
+    selected_position = next((pk for pk, _ in positions if str(pk) == position_id), None)
+    kind = kind if kind in ("shift", "absence") else ""
+    words = search.casefold().split()
+
+    for employee_id, start, end, job_position, position_name in field_jobs.values_list(
+        "employee_id", "assumption_dt", "expiration_dt", "position_id", "position__position_name",
     ):
-        jobs[employee_id].append((start, end, position))
+        jobs[employee_id].append((start, end, job_position, position_name))
 
     absences = []
     for absence in Absence.objects.using("mssql").filter(
@@ -30,11 +40,11 @@ def field_calendar(field, requested_day):
         end = timezone.localtime(absence.end_dt)
         last_day = (end - timedelta(microseconds=1)).date()
         periods = []
-        for job_start, job_end, position in jobs[absence.employee_id]:
+        for job_start, job_end, job_position, position_name in jobs[absence.employee_id]:
             period_start = max(start.date(), job_start)
             period_end = min(last_day, job_end)
             if period_start <= period_end:
-                periods.append((period_start, period_end, position))
+                periods.append((period_start, period_end, job_position, position_name))
                 first = min(first, period_start)
                 last = max(last, period_end)
         if periods:
@@ -54,40 +64,56 @@ def field_calendar(field, requested_day):
         for offset in range((end_day - start_day).days + 1)
     }
 
-    for shift in shifts.filter(shift_dt__range=(start_day, end_day)).select_related(
-        "employee", "requirement__position",
-    ).order_by("shift_start_dt", "shift_end_dt", "pk"):
-        start = timezone.localtime(shift.shift_start_dt)
-        end = timezone.localtime(shift.shift_end_dt)
-        days[shift.shift_dt].append({
-            "name": shift.employee.employee_name,
-            "position": shift.requirement.position.position_name,
-            "start": start,
-            "end": end,
-            "is_past": end <= now,
-        })
+    if kind != "absence":
+        page_shifts = shifts.filter(shift_dt__range=(start_day, end_day))
+        if selected_position is not None:
+            page_shifts = page_shifts.filter(requirement__position_id=selected_position)
+        for shift in page_shifts.select_related(
+            "employee", "requirement__position",
+        ).order_by("shift_start_dt", "shift_end_dt", "pk"):
+            start = timezone.localtime(shift.shift_start_dt)
+            end = timezone.localtime(shift.shift_end_dt)
+            days[shift.shift_dt].append({
+                "name": shift.employee.employee_name,
+                "position": shift.requirement.position.position_name,
+                "start": start,
+                "end": end,
+                "is_past": end <= now,
+            })
 
-    for absence, start, end, last_day, periods in absences:
-        for day, entries in days.items():
-            positions = sorted({position for left, right, position in periods if left <= day <= right})
-            if positions:
-                entries.append({
-                    "name": absence.employee.employee_name,
-                    "position": ", ".join(positions),
-                    "start": start,
-                    "end": end,
-                    "last_day": last_day,
-                    "absence_type": absence.absence_type,
-                    "is_absence": True,
-                    "is_past": day < today or end <= now,
-                })
+    if kind != "shift":
+        for absence, start, end, last_day, periods in absences:
+            for day, entries in days.items():
+                position_names = {
+                    name for left, right, pk, name in periods
+                    if left <= day <= right and (selected_position is None or pk == selected_position)
+                }
+                if position_names:
+                    entries.append({
+                        "name": absence.employee.employee_name,
+                        "position": ", ".join(sorted(position_names)),
+                        "start": start,
+                        "end": end,
+                        "last_day": last_day,
+                        "absence_type": absence.absence_type,
+                        "is_absence": True,
+                        "is_past": day < today or end <= now,
+                    })
 
-    for entries in days.values():
-        entries.sort(key=lambda entry: (entry["start"], entry["end"]))
+    for day, entries in days.items():
+        days[day] = sorted(
+            (entry for entry in entries if all(word in entry["name"].casefold() for word in words)),
+            key=lambda entry: (entry["start"], entry["end"]),
+        )
 
     return {
         "days": days,
         "previous_day": start_day - timedelta(days=1) if start_day > first else None,
         "next_day": end_day + timedelta(days=1) if end_day < last else None,
         "show_today_link": today not in days,
+        "selected_day": selected,
+        "search": search,
+        "kind": kind,
+        "positions": positions,
+        "selected_position": selected_position,
     }

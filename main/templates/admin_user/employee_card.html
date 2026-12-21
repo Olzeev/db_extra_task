@@ -25,6 +25,11 @@
         <h2>Уволить сотрудника</h2>
     </a>
 {% endif %}
+{% if can_hire %}
+    <a href="{% url 'admin_rehire_employee' employee_id=employee.pk %}{% if field %}?field_id={{ field.pk }}{% endif %}" class="emp-card-transfer-button">
+        <h2>Принять на работу</h2>
+    </a>
+{% endif %}
 
 {% for employment in employments %}
     <div class="emp-card-emp-tile">

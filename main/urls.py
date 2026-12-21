@@ -38,6 +38,7 @@ urlpatterns = [
     path('admin-main/<int:field_id>/assign-absence/', views.admin_assign_absence, name='admin_assign_absence'),
     path('admin-employees-list/<int:field_id>/', views.admin_employees_list, name='admin_employees_list'), 
     path('admin-hire-employee/', views.admin_hire_employee, name='admin_hire_employee'), 
+    path('admin-hire-employee/<int:employee_id>/', views.admin_hire_employee, name='admin_rehire_employee'),
     path('admin-employee-card/<int:employee_id>', views.admin_employee_card, name='admin-employee-card'), 
     path('admin-position-card/<int:position_id>', views.admin_position_card, name='admin-position-card'), 
     path('admin-employee-transfer/<int:employee_id>', views.admin_employee_transfer, name='admin-employee-transfer'),

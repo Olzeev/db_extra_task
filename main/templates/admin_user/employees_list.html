@@ -11,14 +11,32 @@
         <a class="employee-tile employee-tile-hire" href="{% url 'admin_hire_employee' %}?field_id={{ field.field_id }}">
             <h3 class="employee-tile-title">Принять сотрудника на работу</h3>
         </a>
+        <nav class="list-tabs" aria-label="Список сотрудников">
+            <a href="{% querystring scope='active' %}"{% if scope == 'active' %} aria-current="page"{% endif %}>Действующие</a>
+            <a href="{% querystring scope='all' %}"{% if scope == 'all' %} aria-current="page"{% endif %}>Все сотрудники</a>
+        </nav>
+        <form class="list-filters" method="get" role="search">
+            <input type="hidden" name="scope" value="{{ scope }}">
+            <label>
+                Поиск сотрудника
+                <input type="search" name="q" value="{{ search }}" maxlength="100" placeholder="Имя или фамилия">
+            </label>
+            <button type="submit">Найти</button>
+            {% if search %}<a href="{% querystring q=None %}">Сбросить</a>{% endif %}
+        </form>
         {% for employee in employees %}
             <a class="employee-tile" href="{% url 'admin-employee-card' employee_id=employee.employee_id %}?field_id={{ field.pk }}">
                 <h3 class="employee-tile-title">{{ employee.employee_name }}</h3>
                 <div class="employee-tile-details">
-                    <span class="employee-tile-positions">{{ employee.current_position_names|join:", " }}</span>
+                    <span class="employee-tile-positions">{{ employee.position_names|join:", " }}</span>
                     <span class="employee-tile-birth-date">{{ employee.birth_dt }}</span>
                 </div>
+                {% if scope == 'all' and not employee.is_current %}
+                    <small>Нет действующего трудоустройства</small>
+                {% endif %}
             </a>
+        {% empty %}
+            <p>Сотрудники не найдены.</p>
         {% endfor %}
     </div>
     

@@ -10,7 +10,26 @@
 <form method="post" class="hire-form">
     {% csrf_token %}
     <h1>Прием на работу</h1>
+    {% if rehire_employee %}
+        <div class="hire-form-field">
+            <strong>{{ rehire_employee.employee_name }}</strong>
+            <div>Дата рождения: {{ rehire_employee.birth_dt }}</div>
+            <div>Пол: {% if rehire_employee.gender == 'M' %}мужской{% else %}женский{% endif %}</div>
+            <div>Телефон: {{ rehire_employee.phone }}</div>
+            <div>Электронная почта: {{ rehire_employee.email|default:"не указана" }}</div>
+        </div>
+    {% endif %}
     {% for error in form.non_field_errors %}<p class="form-error">{{ error }}</p>{% endfor %}
+    {% if form.duplicate_employees %}
+        <div class="hire-form-field hire-existing-employees">
+            <p class="form-error">Сотрудник с таким телефоном или почтой уже есть в базе.</p>
+            {% for existing in form.duplicate_employees.values %}
+                <a class="hire-existing-link" href="{% url 'admin-employee-card' employee_id=existing.pk %}{% if field %}?field_id={{ field.pk }}{% endif %}">
+                    Открыть карточку: {{ existing.employee_name }}
+                </a>
+            {% endfor %}
+        </div>
+    {% endif %}
     {% for form_field in form %}
         <div class="hire-form-field">
             <label for="{{ form_field.id_for_label }}">{{ form_field.label }}</label>
@@ -23,7 +42,9 @@
     {% endfor %}
     <div class="hire-form-actions">
         <button type="submit">Принять</button>
-        {% if field %}
+        {% if card_url %}
+            <a href="{{ card_url }}">Отмена</a>
+        {% elif field %}
             <a href="{% url 'admin_employees_list' field_id=field.pk %}">Отмена</a>
         {% else %}
             <a href="{% url 'index' %}">Отмена</a>

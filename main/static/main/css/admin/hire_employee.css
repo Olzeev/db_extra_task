@@ -27,6 +27,14 @@
 .hire-form-field .hire-form-input { width: 100%; left: auto; }
 .form-error { color: #b00020; }
 
+.hire-existing-link {
+    display: block;
+    padding: 8px 10px;
+    margin-bottom: 6px;
+    border: 1px solid grey;
+    border-radius: 6px;
+}
+
 .hire-form-actions {
     display: flex;
     align-items: center;

@@ -16,15 +16,48 @@
             <h3 class="employee-tile-title">Назначить отсутствие</h3>
         </a>
 
+        <form class="list-filters" method="get" role="search">
+            <input type="hidden" name="day" value="{{ selected_day|date:'Y-m-d' }}">
+            <label>
+                Поиск сотрудника
+                <input type="search" name="q" value="{{ search }}" maxlength="100" placeholder="Имя или фамилия">
+            </label>
+            <label>
+                Тип записи
+                <select name="kind">
+                    <option value="">Смены и отсутствия</option>
+                    <option value="shift"{% if kind == 'shift' %} selected{% endif %}>Только смены</option>
+                    <option value="absence"{% if kind == 'absence' %} selected{% endif %}>Только отсутствия</option>
+                </select>
+            </label>
+            <label>
+                Должность
+                <select name="position">
+                    <option value="">Все должности</option>
+                    {% for pk, name in positions %}
+                        <option value="{{ pk }}"{% if pk == selected_position %} selected{% endif %}>{{ name }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <button type="submit">Применить</button>
+            {% if search or kind or selected_position %}
+                <a href="{% querystring q=None kind=None position=None %}">Сбросить</a>
+            {% endif %}
+        </form>
+
         <nav class="shift-pagination" aria-label="Перелистывание списка смен">
             {% if previous_day %}
-                <a href="?day={{ previous_day|date:'Y-m-d' }}">‹ Раньше</a>
+                {% with day=previous_day|date:'Y-m-d' %}
+                    <a href="{% querystring day=day %}">‹ Раньше</a>
+                {% endwith %}
             {% endif %}
             {% if show_today_link %}
-                <a href="{% url 'admin_main' field_id=field.pk %}">Сегодня</a>
+                <a href="{% querystring day=None %}">Сегодня</a>
             {% endif %}
             {% if next_day %}
-                <a href="?day={{ next_day|date:'Y-m-d' }}">Позже ›</a>
+                {% with day=next_day|date:'Y-m-d' %}
+                    <a href="{% querystring day=day %}">Позже ›</a>
+                {% endwith %}
             {% endif %}
         </nav>
 
@@ -50,7 +83,7 @@
                         {% endif %}
                     </article>
                 {% empty %}
-                    <p class="shift-day-empty">Смен и отсутствий нет.</p>
+                    <p class="shift-day-empty">{% if search or kind or selected_position %}Подходящих записей нет.{% else %}Смен и отсутствий нет.{% endif %}</p>
                 {% endfor %}
             </section>
         {% endfor %}

@@ -19,10 +19,11 @@ class EmployeeAssignmentForm(forms.Form):
     )
     def __init__(self, *args, field, **kwargs):
         super().__init__(*args, **kwargs)
+        today = timezone.localdate()
         employee_field = self.fields['employment']
         employee_field.queryset = (
             Employment.objects.using('mssql')
-            .filter(field=field)
+            .filter(field=field, assumption_dt__lte=today, expiration_dt__gte=today)
             .select_related('employee', 'position')
             .order_by('employee__employee_name', 'position__position_name', '-assumption_dt')
         )
@@ -139,23 +140,33 @@ class HireEmployeeForm(EmploymentForm):
     phone = forms.CharField(label='Телефон', max_length=20, widget=forms.TextInput(attrs={'type': 'tel'}))
     email = forms.EmailField(label='Электронная почта', max_length=100, required=False)
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.duplicate_employees = {}
+
     def clean_birth_dt(self):
         value = self.cleaned_data['birth_dt']
         if value >= timezone.localdate():
             raise forms.ValidationError('Дата рождения должна быть раньше сегодняшнего дня.')
         return value
 
-    def clean_phone(self):
-        value = self.cleaned_data['phone']
-        if Employee.objects.using('mssql').filter(phone=value).exists():
-            raise forms.ValidationError('Этот телефон уже используется.')
-        return value
+    def clean(self):
+        data = super().clean()
+        self.check_duplicate_contacts(data)
+        return data
 
-    def clean_email(self):
-        value = self.cleaned_data['email']
-        if value and Employee.objects.using('mssql').filter(email=value).exists():
-            raise forms.ValidationError('Этот email уже используется.')
-        return value
+    def check_duplicate_contacts(self, data):
+        employees = Employee.objects.using('mssql')
+        for field, lookup, message in (
+            ('phone', 'phone', 'Этот номер телефона уже указан у сотрудника.'),
+            ('email', 'email__iexact', 'Эта почта уже указана у сотрудника.'),
+        ):
+            value = data.get(field)
+            if value:
+                employee = employees.filter(**{lookup: value}).first()
+                if employee:
+                    self.duplicate_employees[employee.pk] = employee
+                    self.add_error(field, message)
 
 
 class TransferEmployeeForm(EmploymentForm):
