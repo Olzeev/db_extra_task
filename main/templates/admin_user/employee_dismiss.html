@@ -16,12 +16,13 @@
         {{ employee.employee_name }} — {{ employment.position.position_name }},
         {{ field.field_name }}
     </div>
-    {% for error in form.non_field_errors %}<p class="hire-form-field form-error">{{ error }}</p>{% endfor %}
+    {% if errors.general %}<p class="hire-form-field form-error">{{ errors.general }}</p>{% endif %}
     <div class="hire-form-field">
-        {{ form.dismissal_date.label_tag }}
-        {{ form.dismissal_date }}
+        <label for="id_dismissal_date">Дата увольнения:</label>
+        <input type="text" name="dismissal_date" id="id_dismissal_date" class="hire-form-input"
+               value="{{ values.dismissal_date }}" placeholder="дд/мм/гггг" maxlength="10" required>
         <p>Дата увольнения — последний день работы.</p>
-        {% for error in form.dismissal_date.errors %}<p class="form-error">{{ error }}</p>{% endfor %}
+        {% if errors.dismissal_date %}<p class="form-error">{{ errors.dismissal_date }}</p>{% endif %}
     </div>
     <div class="hire-form-actions">
         <button type="submit" class="dismiss-action">Уволить</button>

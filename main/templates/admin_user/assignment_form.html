@@ -11,19 +11,13 @@
     <h1>{% block form_heading %}{% endblock %}</h1>
     <p class="hire-form-field">Месторождение: {{ field.field_name }}</p>
     {% block form_intro %}{% endblock %}
-    {% for error in form.non_field_errors %}<p class="hire-form-field form-error">{{ error }}</p>{% endfor %}
-    {% for form_field in form %}
-        <div class="hire-form-field">
-            {{ form_field.label_tag }}
-            {% if form_field.name == 'employment' %}
-                {% include "admin_user/employee_picker.html" %}
-            {% else %}
-                {{ form_field }}
-            {% endif %}
-            {% block field_help %}{% endblock %}
-            {% for error in form_field.errors %}<p class="form-error">{{ error }}</p>{% endfor %}
-        </div>
-    {% endfor %}
+    {% if errors.general %}<p class="hire-form-field form-error">{{ errors.general }}</p>{% endif %}
+    <div class="hire-form-field">
+        <label for="id_employment">Сотрудник:</label>
+        {% include "admin_user/employee_picker.html" %}
+        {% if errors.employment %}<p class="form-error">{{ errors.employment }}</p>{% endif %}
+    </div>
+    {% block assignment_fields %}{% endblock %}
     <div class="hire-form-actions">
         {% block form_actions %}{% endblock %}
     </div>

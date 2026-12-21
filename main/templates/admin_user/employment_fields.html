@@ -1,0 +1,49 @@
+<div class="hire-form-field">
+    <label for="id_position">Должность</label>
+    <select name="position" id="id_position" class="hire-form-input" required>
+        <option value="">Выберите должность</option>
+        {% for position in options.position %}
+            {% with id=position.pk|stringformat:"s" %}
+                <option value="{{ id }}"{% if id == values.position %} selected{% endif %}>{{ position.position_name }}</option>
+            {% endwith %}
+        {% endfor %}
+    </select>
+    {% if errors.position %}<p class="form-error">{{ errors.position }}</p>{% endif %}
+</div>
+<div class="hire-form-field">
+    <label for="id_field">Месторождение</label>
+    <select name="field" id="id_field" class="hire-form-input" required>
+        <option value="">Выберите месторождение</option>
+        {% for site in options.field %}
+            {% with id=site.pk|stringformat:"s" %}
+                <option value="{{ id }}"{% if id == values.field %} selected{% endif %}>{{ site.field_name }}</option>
+            {% endwith %}
+        {% endfor %}
+    </select>
+    {% if errors.field %}<p class="form-error">{{ errors.field }}</p>{% endif %}
+</div>
+<div class="hire-form-field">
+    <label for="id_schedule">График работы</label>
+    <select name="schedule" id="id_schedule" class="hire-form-input" required>
+        <option value="">Выберите график</option>
+        {% for schedule in options.schedule %}
+            {% with id=schedule.pk|stringformat:"s" %}
+                <option value="{{ id }}"{% if id == values.schedule %} selected{% endif %}>{{ schedule.schedule_type }} ({{ schedule.work_day_start_time|time:"H:i" }}–{{ schedule.work_day_end_time|time:"H:i" }})</option>
+            {% endwith %}
+        {% endfor %}
+    </select>
+    {% if not options.schedule %}<p>В справочнике пока нет графиков работы.</p>{% endif %}
+    {% if errors.schedule %}<p class="form-error">{{ errors.schedule }}</p>{% endif %}
+</div>
+<div class="hire-form-field">
+    <label for="id_assumption_dt">Дата начала работы</label>
+    <input type="text" name="assumption_dt" id="id_assumption_dt" class="hire-form-input"
+           value="{{ values.assumption_dt }}" placeholder="дд/мм/гггг" maxlength="10" required>
+    {% if errors.assumption_dt %}<p class="form-error">{{ errors.assumption_dt }}</p>{% endif %}
+</div>
+<div class="hire-form-field">
+    <label for="id_expiration_dt">Дата окончания работы</label>
+    <input type="text" name="expiration_dt" id="id_expiration_dt" class="hire-form-input"
+           value="{{ values.expiration_dt }}" placeholder="дд/мм/гггг" maxlength="10" required>
+    {% if errors.expiration_dt %}<p class="form-error">{{ errors.expiration_dt }}</p>{% endif %}
+</div>

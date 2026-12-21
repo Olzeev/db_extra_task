@@ -1,5 +1,7 @@
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
 from django.db.models import Prefetch, Q
 from django.http import Http404, HttpResponseBadRequest
@@ -8,13 +10,9 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST
 
-from .forms import (
-    AssignAbsenceForm, AssignShiftForm, DismissEmployeeForm, EmployeeForm,
-    EmploymentForm, HireEmployeeForm, TransferEmployeeForm,
-)
 from .models_mssql import (
     Absence, CareerPosition, Employee, EmployeesRequirement,
-    Employment, Field, ScheduleEmployment, WorkShift,
+    Employment, Field, ScheduleEmployment, WorkSchedule, WorkShift,
 )
 from .shift_calendar import field_calendar
 
@@ -34,6 +32,143 @@ def _lock_assignment_employee(employee_id, previous_assignment):
     return next((employee for employee in employees if employee.pk == employee_id), None)
 
 
+def _available_employments(field, existing_employment_id):
+    today = timezone.localdate()
+    jobs = Employment.objects.using("mssql").filter(field=field)
+    available = jobs.filter(assumption_dt__lte=today, expiration_dt__gte=today)
+    if existing_employment_id is not None:
+        available = available | jobs.filter(pk=existing_employment_id)
+    return list(
+        available.select_related("employee", "position")
+        .order_by("employee__employee_name", "position__position_name", "-assumption_dt")
+    )
+
+
+def _read_date(values, name, errors):
+    for pattern in ("%d/%m/%Y", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(values[name].strip(), pattern).date()
+        except ValueError:
+            pass
+    errors[name] = "Введите дату в формате дд/мм/гггг."
+
+
+def _assignment_time(values, name, errors):
+    try:
+        value = time.fromisoformat(values[name].strip())
+        if value.tzinfo is None:
+            return value
+    except ValueError:
+        pass
+    errors[name] = "Укажите время в формате чч:мм."
+
+
+def _selected_employment(jobs, value, errors):
+    employment = next((job for job in jobs if str(job.pk) == value), None)
+    if employment is None:
+        errors["employment"] = "Выберите сотрудника из списка."
+    return employment
+
+
+def _employee_values(employee=None):
+    return {
+        "employee_name": employee.employee_name if employee else "",
+        "birth_dt": employee.birth_dt.strftime("%d/%m/%Y") if employee else "",
+        "gender": employee.gender if employee else "",
+        "phone": employee.phone if employee else "",
+        "email": (employee.email or "") if employee else "",
+    }
+
+
+def _read_employee(values, errors):
+    data = {name: values[name].strip() for name in _employee_values()}
+    if not data["employee_name"] or len(data["employee_name"]) > 100:
+        errors["employee_name"] = "Введите ФИО длиной до 100 символов."
+    data["birth_dt"] = _read_date(values, "birth_dt", errors)
+    if data["birth_dt"] is not None and data["birth_dt"] >= timezone.localdate():
+        errors["birth_dt"] = "Дата рождения должна быть раньше сегодняшнего дня."
+    if data["gender"] not in ("M", "F"):
+        errors["gender"] = "Выберите пол."
+    if not data["phone"] or len(data["phone"]) > 20:
+        errors["phone"] = "Введите телефон длиной до 20 символов."
+    if data["email"]:
+        try:
+            validate_email(data["email"])
+        except ValidationError:
+            errors["email"] = "Введите корректную электронную почту."
+        if len(data["email"]) > 100:
+            errors["email"] = "Электронная почта должна быть не длиннее 100 символов."
+    else:
+        data["email"] = None
+    return data
+
+
+def _duplicate_contacts(data, errors, employee_id=None):
+    employees = Employee.objects.using("mssql")
+    if employee_id is not None:
+        employees = employees.exclude(pk=employee_id)
+    duplicates = {}
+    for name, lookup, message in (
+        ("phone", "phone", "Этот номер телефона уже указан у сотрудника."),
+        ("email", "email__iexact", "Эта почта уже указана у сотрудника."),
+    ):
+        if data[name] and name not in errors:
+            employee = employees.filter(**{lookup: data[name]}).first()
+            if employee is not None:
+                errors[name] = message
+                duplicates[employee.pk] = employee
+    return list(duplicates.values())
+
+
+def _employment_options():
+    return {
+        "position": list(CareerPosition.objects.using("mssql").all()),
+        "field": list(Field.objects.using("mssql").all()),
+        "schedule": list(WorkSchedule.objects.using("mssql").order_by("schedule_type")),
+    }
+
+
+def _employment_values(field_id=None, position_id=None, schedule_id=None):
+    return {
+        "field": str(field_id) if field_id is not None else "",
+        "position": str(position_id) if position_id is not None else "",
+        "schedule": str(schedule_id) if schedule_id is not None else "",
+        "assumption_dt": "",
+        "expiration_dt": "",
+    }
+
+
+def _read_employment(values, options, errors):
+    data = {}
+    for name, message in (
+        ("position", "Выберите должность."),
+        ("field", "Выберите месторождение."),
+        ("schedule", "Выберите график работы."),
+    ):
+        selected = next((option for option in options[name] if str(option.pk) == values[name]), None)
+        if selected is None:
+            errors[name] = message
+        data[name] = selected
+    start = _read_date(values, "assumption_dt", errors)
+    end = _read_date(values, "expiration_dt", errors)
+    if start is not None and end is not None and end <= start:
+        errors["expiration_dt"] = "Дата окончания должна быть позже даты начала."
+    data["assumption_dt"] = start
+    data["expiration_dt"] = end
+    return data
+
+
+def _create_employment(employee, data):
+    employment = Employment.objects.using("mssql").create(
+        employee=employee, field=data["field"], position=data["position"],
+        assumption_dt=data["assumption_dt"], expiration_dt=data["expiration_dt"],
+    )
+    ScheduleEmployment.objects.using("mssql").create(
+        employment=employment, schedule=data["schedule"],
+        start_dt=data["assumption_dt"], end_dt=data["expiration_dt"],
+    )
+
+
 def index(request):
     return render(request, "admin_user/index.html", {
         "fields": Field.objects.using("mssql").all(),
@@ -42,15 +177,15 @@ def index(request):
 
 def admin_main(request, field_id):
     field = get_object_or_404(Field.objects.using("mssql"), pk=field_id)
-    return render(request, "admin_user/main.html", {
-        "field": field,
-        **field_calendar(
-            field, request.GET.get("day", ""),
-            search=request.GET.get("q", "").strip()[:100],
-            kind=request.GET.get("kind", ""),
-            position_id=request.GET.get("position", ""),
-        ),
-    })
+    calendar = field_calendar(
+        field, request.GET.get("day", ""),
+        search=request.GET.get("q", "").strip()[:100],
+        kind=request.GET.get("kind", ""),
+        position_id=request.GET.get("position", ""),
+    )
+    context = {"field": field}
+    context.update(calendar)
+    return render(request, "admin_user/main.html", context)
 
 
 @require_http_methods(["GET", "POST"])
@@ -60,7 +195,10 @@ def admin_assign_shift(request, field_id, shift_id=None):
     shifts = WorkShift.objects.using("mssql")
     shift = None
     existing_employment_id = None
-    initial = {"shift_date": timezone.localdate()}
+    values = {
+        "employment": "", "shift_date": timezone.localdate().strftime("%d/%m/%Y"),
+        "start_time": "", "end_time": "",
+    }
     if shift_id is not None:
         shift = get_object_or_404(
             shifts.select_related("employee", "requirement"),
@@ -74,22 +212,30 @@ def admin_assign_shift(request, field_id, shift_id=None):
                 assumption_dt__lte=start.date(), expiration_dt__gte=(end - timedelta(microseconds=1)).date(),
             ).order_by("-assumption_dt", "-pk").values_list("pk", flat=True).first()
         )
-        initial = {
-            "employment": existing_employment_id,
-            "shift_date": shift.shift_dt,
-            "start_time": start.time(),
-            "end_time": end.time(),
+        values = {
+            "employment": str(existing_employment_id) if existing_employment_id is not None else "",
+            "shift_date": shift.shift_dt.strftime("%d/%m/%Y"),
+            "start_time": start.strftime("%H:%M"),
+            "end_time": end.strftime("%H:%M"),
         }
-    form = AssignShiftForm(
-        request.POST if request.method == "POST" else None,
-        field=field,
-        existing_employment_id=existing_employment_id,
-        initial=initial,
-    )
-    if form.is_valid():
-        data = form.cleaned_data
-        employment = data["employment"]
-        start, end = data["shift_start"], data["shift_end"]
+    jobs = _available_employments(field, existing_employment_id)
+    errors = {}
+    if request.method == "POST":
+        values = {name: request.POST.get(name, "") for name in values}
+        employment = _selected_employment(jobs, values["employment"], errors)
+        shift_date = _read_date(values, "shift_date", errors)
+        start_time = _assignment_time(values, "start_time", errors)
+        end_time = _assignment_time(values, "end_time", errors)
+        if start_time is not None and end_time is not None:
+            if end_time == start_time:
+                errors["end_time"] = "Время окончания должно отличаться от времени начала."
+            elif end_time < start_time and shift_date == date.max:
+                errors["shift_date"] = "Ночная смена должна заканчиваться в допустимую дату."
+
+    if request.method == "POST" and not errors:
+        end_date = shift_date + timedelta(days=1) if end_time < start_time else shift_date
+        start = timezone.make_aware(datetime.combine(shift_date, start_time))
+        end = timezone.make_aware(datetime.combine(end_date, end_time))
         last_day = (end - timedelta(microseconds=1)).date()
         with transaction.atomic(using="mssql"):
             employee = _lock_assignment_employee(employment.employee_id, shift)
@@ -103,19 +249,19 @@ def admin_assign_shift(request, field_id, shift_id=None):
                 or saved_shift.shift_start_dt != shift.shift_start_dt
                 or saved_shift.shift_end_dt != shift.shift_end_dt
             ):
-                form.add_error(None, "Смена уже изменена. Откройте её карточку и попробуйте ещё раз.")
+                errors["general"] = "Смена уже изменена. Откройте её карточку и попробуйте ещё раз."
             elif employee is None or not Employment.objects.using("mssql").filter(
-                pk=employment.pk, assumption_dt__lte=data["shift_date"], expiration_dt__gte=last_day,
+                pk=employment.pk, assumption_dt__lte=shift_date, expiration_dt__gte=last_day,
             ).exists():
-                form.add_error("employment", "Трудоустройство на этом месторождении должно действовать в течение всей смены.")
+                errors["employment"] = "Трудоустройство на этом месторождении должно действовать в течение всей смены."
             elif shifts.exclude(pk=shift_id).filter(
                 employee=employee, shift_start_dt__lt=end, shift_end_dt__gt=start,
             ).exists():
-                form.add_error("employment", "У сотрудника уже есть смена, которая пересекается с этим временем.")
+                errors["employment"] = "У сотрудника уже есть смена, которая пересекается с этим временем."
             elif Absence.objects.using("mssql").filter(
                 employee=employee, start_dt__lt=end, end_dt__gt=start,
             ).exists():
-                form.add_error("employment", "Сотрудник отсутствует в это время.")
+                errors["employment"] = "Сотрудник отсутствует в это время."
             else:
                 get_object_or_404(fields.select_for_update(), pk=field_id)
                 requirements = EmployeesRequirement.objects.using("mssql")
@@ -136,18 +282,20 @@ def admin_assign_shift(request, field_id, shift_id=None):
                     saved_shift.requirement = requirement
                     saved_shift.shift_start_dt = start
                     saved_shift.shift_end_dt = end
-                    saved_shift.shift_dt = data["shift_date"]
+                    saved_shift.shift_dt = shift_date
                     saved_shift.save(using="mssql", update_fields=[
                         "employee", "requirement", "shift_start_dt", "shift_end_dt", "shift_dt",
                     ])
                     return redirect("admin_shift_card", field_id=field_id, shift_id=saved_shift.pk)
                 shifts.create(
                     employee=employee, requirement=requirement, shift_start_dt=start, shift_end_dt=end,
-                    shift_dt=data["shift_date"], is_overtime=False, status="ЗАПЛАНИРОВАННО",
+                    shift_dt=shift_date, is_overtime=False, status="ЗАПЛАНИРОВАННО",
                 )
-                return redirect(_calendar_url(field_id, data["shift_date"]))
+                return redirect(_calendar_url(field_id, shift_date))
 
-    return render(request, "admin_user/assign_shift.html", {"field": field, "form": form, "shift": shift})
+    return render(request, "admin_user/assign_shift.html", {
+        "field": field, "jobs": jobs, "values": values, "errors": errors, "shift": shift,
+    })
 
 
 @require_http_methods(["GET"])
@@ -198,31 +346,41 @@ def admin_assign_absence(request, field_id, absence_id=None):
     absences = Absence.objects.using("mssql")
     absence = None
     existing_employment_id = None
-    initial = {"start_date": today, "end_date": today}
+    values = {
+        "employment": "", "absence_type": "", "start_date": today.strftime("%d/%m/%Y"),
+        "end_date": today.strftime("%d/%m/%Y"), "is_paid": False,
+    }
     if absence_id is not None:
         absence, previous_job, first_day, last_day = _get_field_absence(field, absence_id)
         existing_employment_id = previous_job.pk
-        initial = {
-            "employment": existing_employment_id,
+        values = {
+            "employment": str(existing_employment_id),
             "absence_type": absence.absence_type,
-            "start_date": first_day,
-            "end_date": last_day,
+            "start_date": first_day.strftime("%d/%m/%Y"),
+            "end_date": last_day.strftime("%d/%m/%Y"),
             "is_paid": absence.is_paid,
         }
-    form = AssignAbsenceForm(
-        request.POST if request.method == "POST" else None,
-        field=field,
-        existing_employment_id=existing_employment_id,
-        initial=initial,
-    )
-    if form.is_valid():
-        data = form.cleaned_data
-        employment = data["employment"]
-        start, end = data["absence_start"], data["absence_end"]
+    jobs = _available_employments(field, existing_employment_id)
+    errors = {}
+    if request.method == "POST":
+        values = {name: request.POST.get(name, "") for name in values}
+        values["is_paid"] = values["is_paid"] in ("1", "on", "true")
+        employment = _selected_employment(jobs, values["employment"], errors)
+        absence_type = values["absence_type"].strip()
+        if not absence_type or len(absence_type) > 50:
+            errors["absence_type"] = "Укажите причину отсутствия длиной до 50 символов."
+        start_date = _read_date(values, "start_date", errors)
+        end_date = _read_date(values, "end_date", errors)
+        if start_date is not None and end_date is not None and (end_date < start_date or end_date == date.max):
+            errors["end_date"] = "Укажите последний день отсутствия не раньше первого."
+
+    if request.method == "POST" and not errors:
+        start = timezone.make_aware(datetime.combine(start_date, time.min))
+        end = timezone.make_aware(datetime.combine(end_date + timedelta(days=1), time.min))
         if absence is not None:
-            if data["start_date"] == first_day:
+            if start_date == first_day:
                 start = absence.start_dt
-            if data["end_date"] == last_day:
+            if end_date == last_day:
                 end = absence.end_dt
         with transaction.atomic(using="mssql"):
             employee = _lock_assignment_employee(employment.employee_id, absence)
@@ -238,37 +396,39 @@ def admin_assign_absence(request, field_id, absence_id=None):
                 or saved_absence.start_dt != absence.start_dt
                 or saved_absence.end_dt != absence.end_dt
             ):
-                form.add_error(None, "Отсутствие уже изменено. Откройте его карточку и попробуйте ещё раз.")
+                errors["general"] = "Отсутствие уже изменено. Откройте его карточку и попробуйте ещё раз."
             elif employee is None or (not unchanged_assignment and not Employment.objects.using("mssql").filter(
-                pk=employment.pk, assumption_dt__lte=data["start_date"], expiration_dt__gte=data["end_date"],
+                pk=employment.pk, assumption_dt__lte=start_date, expiration_dt__gte=end_date,
             ).exists()):
-                form.add_error("employment", "Трудоустройство на этом месторождении должно действовать весь период отсутствия.")
+                errors["employment"] = "Трудоустройство на этом месторождении должно действовать весь период отсутствия."
             elif not unchanged_assignment and absences.exclude(pk=absence_id).filter(
                 employee=employee, start_dt__lt=end, end_dt__gt=start,
             ).exists():
-                form.add_error("start_date", "На этот период у сотрудника уже есть отсутствие.")
+                errors["start_date"] = "На этот период у сотрудника уже есть отсутствие."
             elif not unchanged_assignment and WorkShift.objects.using("mssql").filter(
                 employee=employee, shift_start_dt__lt=end, shift_end_dt__gt=start,
             ).exists():
-                form.add_error("start_date", "На этот период у сотрудника уже есть смена.")
+                errors["start_date"] = "На этот период у сотрудника уже есть смена."
             else:
                 if saved_absence is not None:
                     saved_absence.employee = employee
-                    saved_absence.absence_type = data["absence_type"]
+                    saved_absence.absence_type = absence_type
                     saved_absence.start_dt = start
                     saved_absence.end_dt = end
-                    saved_absence.is_paid = data["is_paid"]
+                    saved_absence.is_paid = values["is_paid"]
                     saved_absence.save(using="mssql", update_fields=[
                         "employee", "absence_type", "start_dt", "end_dt", "is_paid",
                     ])
                     return redirect("admin_absence_card", field_id=field_id, absence_id=absence_id)
                 absences.create(
-                    employee=employee, absence_type=data["absence_type"], start_dt=start, end_dt=end,
-                    is_paid=data["is_paid"], status="ЗАПЛАНИРОВАННО",
+                    employee=employee, absence_type=absence_type, start_dt=start, end_dt=end,
+                    is_paid=values["is_paid"], status="ЗАПЛАНИРОВАННО",
                 )
-                return redirect(_calendar_url(field_id, data["start_date"]))
+                return redirect(_calendar_url(field_id, start_date))
 
-    return render(request, "admin_user/assign_absence.html", {"field": field, "form": form, "absence": absence})
+    return render(request, "admin_user/assign_absence.html", {
+        "field": field, "jobs": jobs, "values": values, "errors": errors, "absence": absence,
+    })
 
 
 @require_http_methods(["GET"])
@@ -344,11 +504,12 @@ def admin_employees_list(request, field_id=None):
 
 @require_http_methods(["GET", "POST"])
 def admin_hire_employee(request, employee_id=None):
-    field_id = request.GET.get('field_id', '')
-    field = Field.objects.using('mssql').filter(pk=int(field_id)).first() if field_id.isdecimal() else None
+    options = _employment_options()
+    field_id = request.GET.get("field_id")
+    field = next((option for option in options["field"] if str(option.pk) == field_id), None)
     employee = None
     card_url = None
-    post_data = request.POST if request.method == 'POST' else None
+    schedule_id = None
     today = timezone.localdate()
     employee_queryset = Employee.objects.using('mssql')
     if employee_id is not None:
@@ -362,18 +523,25 @@ def admin_hire_employee(request, employee_id=None):
             employments.filter(expiration_dt__lt=today).select_related('field')
             .order_by('-expiration_dt', '-pk').first()
         )
-        schedule_id = None
         if previous:
             field = field or previous.field
             schedule_id = previous.scheduleemployment_set.using('mssql').values_list(
                 'schedule_id', flat=True,
             ).first()
-        form = EmploymentForm(post_data, initial={'field': field, 'schedule': schedule_id})
-    else:
-        form = HireEmployeeForm(post_data, initial={'field': field})
 
-    if form.is_valid():
-        data = form.cleaned_data
+    values = _employment_values(field.pk if field else None, schedule_id=schedule_id)
+    if employee is None:
+        values.update(_employee_values())
+    errors = {}
+    duplicates = []
+    if request.method == "POST":
+        values = {name: request.POST.get(name, "") for name in values}
+        data = _read_employment(values, options, errors)
+        if employee is None:
+            personal = _read_employee(values, errors)
+            duplicates = _duplicate_contacts(personal, errors)
+
+    if request.method == "POST" and not errors:
         try:
             with transaction.atomic(using='mssql'):
                 if employee is not None:
@@ -382,35 +550,28 @@ def admin_hire_employee(request, employee_id=None):
                         Q(assumption_dt__lte=today, expiration_dt__gte=today)
                         | Q(assumption_dt__lte=data['expiration_dt'], expiration_dt__gte=data['assumption_dt'])
                     ).exists():
-                        form.add_error(None, 'У сотрудника уже есть действующее или пересекающееся трудоустройство.')
+                        errors["general"] = "У сотрудника уже есть действующее или пересекающееся трудоустройство."
                 else:
-                    hire_employee = employee_queryset.create(
-                        employee_name=data['employee_name'], birth_dt=data['birth_dt'],
-                        gender=data['gender'], phone=data['phone'], email=data['email'] or None,
-                    )
+                    hire_employee = employee_queryset.create(**personal)
 
-                if not form.errors:
-                    employment = Employment.objects.using('mssql').create(
-                        employee=hire_employee, field=data['field'], position=data['position'],
-                        assumption_dt=data['assumption_dt'], expiration_dt=data['expiration_dt'],
-                    )
-                    ScheduleEmployment.objects.using('mssql').create(
-                        employment=employment, schedule=data['schedule'],
-                        start_dt=data['assumption_dt'], end_dt=data['expiration_dt'],
-                    )
+                if not errors:
+                    _create_employment(hire_employee, data)
         except IntegrityError:
             if employee is None:
-                form.check_duplicate_contacts(data)
-            if not form.errors:
-                form.add_error(None, 'Не удалось сохранить трудоустройство. Проверьте данные.')
+                duplicates = _duplicate_contacts(personal, errors)
+            if not errors:
+                errors["general"] = "Не удалось сохранить трудоустройство. Проверьте данные."
         else:
-            if not form.errors:
+            if not errors:
                 if card_url:
                     return redirect(card_url)
                 return redirect('admin_employees_list', field_id=data['field'].pk)
     return render(request, 'admin_user/hire_employee.html', {
         'field': field,
-        'form': form,
+        'options': options,
+        'values': values,
+        'errors': errors,
+        'duplicates': duplicates,
         'rehire_employee': employee,
         'card_url': card_url,
     })
@@ -428,13 +589,15 @@ def admin_edit_employee(request, employee_id):
         "admin-employee-card", kwargs={"employee_id": employee.pk},
         query={"field_id": field.pk} if field else None,
     )
-    form = EmployeeForm(
-        request.POST if request.method == "POST" else None,
-        employee=employee,
-        initial={field_name: getattr(employee, field_name) for field_name in EmployeeForm.base_fields},
-    )
-    if form.is_valid():
-        data = {**form.cleaned_data, "email": form.cleaned_data["email"] or None}
+    values = _employee_values(employee)
+    errors = {}
+    duplicates = []
+    if request.method == "POST":
+        values = {name: request.POST.get(name, "") for name in values}
+        data = _read_employee(values, errors)
+        duplicates = _duplicate_contacts(data, errors, employee.pk)
+
+    if request.method == "POST" and not errors:
         try:
             with transaction.atomic(using="mssql"):
                 current = get_object_or_404(employees.select_for_update(), pk=employee.pk)
@@ -442,14 +605,15 @@ def admin_edit_employee(request, employee_id):
                     setattr(current, name, value)
                 current.save(using="mssql", update_fields=list(data))
         except IntegrityError:
-            form.check_duplicate_contacts(data)
-            if not form.errors:
-                form.add_error(None, "Не удалось сохранить данные сотрудника.")
+            duplicates = _duplicate_contacts(data, errors, employee.pk)
+            if not errors:
+                errors["general"] = "Не удалось сохранить данные сотрудника."
         else:
             return redirect(card_url)
 
     return render(request, "admin_user/hire_employee.html", {
-        "field": field, "form": form, "edit_employee": employee, "card_url": card_url,
+        "field": field, "values": values, "errors": errors, "duplicates": duplicates,
+        "edit_employee": employee, "card_url": card_url,
     })
 
 
@@ -511,6 +675,7 @@ def _finish_employment(employment, last_day, schedules):
     schedules.update(end_dt=last_day)
 
 
+@require_http_methods(["GET", "POST"])
 def admin_employee_transfer(request, employee_id):
     employees = Employee.objects.using("mssql")
     employee = get_object_or_404(employees, pk=employee_id)
@@ -532,23 +697,38 @@ def admin_employee_transfer(request, employee_id):
     if current is None:
         return redirect(card_url, employee_id=employee_id)
 
+    options = _employment_options()
+    errors = {}
+    data = {}
     if request.method == "POST":
+        values = {name: request.POST.get(name, "") for name in _employment_values()}
+        data = _read_employment(values, options, errors)
         with transaction.atomic(using="mssql"):
             get_object_or_404(employees.select_for_update(), pk=employee_id)
             current = current_employments.filter(pk=current.pk).first()
             if current is None:
                 return redirect(card_url, employee_id=employee_id)
-            form = TransferEmployeeForm(request.POST, current_employment=current)
-            if form.is_valid():
-                data = form.cleaned_data
+            if not errors:
                 new_start = data["assumption_dt"]
-                previous_end = new_start - timedelta(days=1) if new_start <= current.expiration_dt else None
+                shortens_current = new_start <= current.expiration_dt
+                same_job = current.position_id == data["position"].pk and current.field_id == data["field"].pk
+                if shortens_current and same_job:
+                    errors["assumption_dt"] = "На той же должности и месторождении новая работа должна начаться после окончания текущей."
+                elif shortens_current and (new_start - current.assumption_dt).days < 2:
+                    errors["assumption_dt"] = "Дата слишком ранняя: у текущей работы дата окончания должна быть позже даты начала."
+                elif Employment.objects.using("mssql").filter(
+                    employee=employee, position=data["position"], field=data["field"],
+                    assumption_dt__lte=data["expiration_dt"], expiration_dt__gte=new_start,
+                ).exclude(pk=current.pk).exists():
+                    errors["assumption_dt"] = "На этой должности и месторождении уже есть трудоустройство на пересекающийся период."
+
+                previous_end = new_start - timedelta(days=1) if shortens_current and not errors else None
                 if previous_end is not None:
                     schedules = current.scheduleemployment_set.using("mssql").filter(end_dt__gt=previous_end)
                     if schedules.filter(start_dt__gte=previous_end).exists():
-                        form.add_error("assumption_dt", "Дата слишком ранняя: у текущего графика дата окончания должна быть позже даты начала.")
+                        errors["assumption_dt"] = "Дата слишком ранняя: у текущего графика дата окончания должна быть позже даты начала."
 
-                if not form.errors:
+                if not errors:
                     confirm_transfer = previous_end is not None and request.POST.get("confirm") != "yes"
                     if not confirm_transfer:
                         original_end = current.expiration_dt
@@ -556,32 +736,28 @@ def admin_employee_transfer(request, employee_id):
                             with transaction.atomic(using="mssql"):
                                 if previous_end is not None:
                                     _finish_employment(current, previous_end, schedules)
-                                employment = Employment.objects.using("mssql").create(
-                                    employee=employee, position=data["position"], field=data["field"],
-                                    assumption_dt=new_start, expiration_dt=data["expiration_dt"],
-                                )
-                                ScheduleEmployment.objects.using("mssql").create(
-                                    employment=employment, schedule=data["schedule"],
-                                    start_dt=new_start, end_dt=data["expiration_dt"],
-                                )
+                                _create_employment(employee, data)
                         except IntegrityError:
                             current.expiration_dt = original_end
-                            form.add_error(None, "Не удалось перевести сотрудника. Данные не изменены.")
+                            errors["general"] = "Не удалось перевести сотрудника. "
                         else:
                             return redirect(card_url, employee_id=employee_id)
     else:
         assignment = current.scheduleemployment_set.using("mssql").first()
-        form = TransferEmployeeForm(current_employment=current, initial={
-            "position": current.position_id,
-            "field": current.field_id,
-            "schedule": assignment.schedule_id if assignment else None,
-        })
+        values = _employment_values(
+            field_id=current.field_id,
+            position_id=current.position_id,
+            schedule_id=assignment.schedule_id if assignment else None,
+        )
 
     return render(request, "admin_user/employee_transfer.html", {
         "employee": employee,
         "field": current.field,
         "current_employment": current,
-        "form": form,
+        "options": options,
+        "values": values,
+        "errors": errors,
+        "transfer": data if confirm_transfer else None,
         "confirm_transfer": confirm_transfer,
     })
 
@@ -606,18 +782,23 @@ def admin_employee_dismiss(request, employee_id, employment_id):
         kwargs={"employee_id": employee.pk},
         query={"field_id": employment.field_id},
     )
-    form = DismissEmployeeForm(
-        request.POST if request.method == "POST" else None,
-        employment=employment,
-        initial={"dismissal_date": today},
-    )
-    if form.is_valid():
-        dismissal_date = form.cleaned_data["dismissal_date"]
+    values = {"dismissal_date": today.strftime("%d/%m/%Y")}
+    errors = {}
+    if request.method == "POST":
+        values["dismissal_date"] = request.POST.get("dismissal_date", "")
+        dismissal_date = _read_date(values, "dismissal_date", errors)
+        if dismissal_date is not None:
+            if dismissal_date <= employment.assumption_dt:
+                errors["dismissal_date"] = "Дата увольнения должна быть позже даты начала работы."
+            elif dismissal_date > employment.expiration_dt:
+                errors["dismissal_date"] = "Дата увольнения не может быть позже текущей даты окончания работы."
+
+    if request.method == "POST" and not errors:
         schedules = employment.scheduleemployment_set.using("mssql").filter(end_dt__gt=dismissal_date)
         if request.POST.get("confirm") != "yes":
-            form.add_error(None, "Подтвердите увольнение в окне браузера.")
+            errors["general"] = "Подтвердите увольнение в окне браузера."
         elif schedules.filter(start_dt__gte=dismissal_date).exists():
-            form.add_error("dismissal_date", "Дата увольнения должна быть позже даты начала графика работы.")
+            errors["dismissal_date"] = "Дата увольнения должна быть позже даты начала графика работы."
         else:
             original_end = employment.expiration_dt
             try:
@@ -625,7 +806,7 @@ def admin_employee_dismiss(request, employee_id, employment_id):
                     _finish_employment(employment, dismissal_date, schedules)
             except IntegrityError:
                 employment.expiration_dt = original_end
-                form.add_error(None, "Не удалось уволить сотрудника. Данные не изменены.")
+                errors["general"] = "Не удалось уволить сотрудника."
             else:
                 return redirect(card_url)
 
@@ -634,5 +815,6 @@ def admin_employee_dismiss(request, employee_id, employment_id):
         "employment": employment,
         "field": employment.field,
         "card_url": card_url,
-        "form": form,
+        "values": values,
+        "errors": errors,
     })

@@ -19,27 +19,53 @@
             <div>Электронная почта: {{ rehire_employee.email|default:"не указана" }}</div>
         </div>
     {% endif %}
-    {% for error in form.non_field_errors %}<p class="form-error">{{ error }}</p>{% endfor %}
-    {% if form.duplicate_employees %}
+    {% if errors.general %}<p class="form-error">{{ errors.general }}</p>{% endif %}
+    {% if duplicates %}
         <div class="hire-form-field hire-existing-employees">
             <p class="form-error">Сотрудник с таким телефоном или почтой уже есть в базе.</p>
-            {% for existing in form.duplicate_employees.values %}
+            {% for existing in duplicates %}
                 <a class="hire-existing-link" href="{% url 'admin-employee-card' employee_id=existing.pk %}{% if field %}?field_id={{ field.pk }}{% endif %}">
                     Открыть карточку: {{ existing.employee_name }}
                 </a>
             {% endfor %}
         </div>
     {% endif %}
-    {% for form_field in form %}
+    {% if not rehire_employee %}
         <div class="hire-form-field">
-            <label for="{{ form_field.id_for_label }}">{{ form_field.label }}</label>
-            {{ form_field }}
-            {% if form_field.name == 'schedule' and not form_field.field.queryset.exists %}
-                <p>В справочнике пока нет графиков работы.</p>
-            {% endif %}
-            {% for error in form_field.errors %}<p class="form-error">{{ error }}</p>{% endfor %}
+            <label for="id_employee_name">ФИО</label>
+            <input type="text" name="employee_name" id="id_employee_name" class="hire-form-input"
+                   value="{{ values.employee_name }}" maxlength="100" required>
+            {% if errors.employee_name %}<p class="form-error">{{ errors.employee_name }}</p>{% endif %}
         </div>
-    {% endfor %}
+        <div class="hire-form-field">
+            <label for="id_birth_dt">Дата рождения</label>
+            <input type="text" name="birth_dt" id="id_birth_dt" class="hire-form-input"
+                   value="{{ values.birth_dt }}" placeholder="дд/мм/гггг" maxlength="10" required>
+            {% if errors.birth_dt %}<p class="form-error">{{ errors.birth_dt }}</p>{% endif %}
+        </div>
+        <div class="hire-form-field">
+            <label for="id_gender">Пол</label>
+            <select name="gender" id="id_gender" class="hire-form-input" required>
+                <option value="">Выберите пол</option>
+                <option value="M"{% if values.gender == 'M' %} selected{% endif %}>М</option>
+                <option value="F"{% if values.gender == 'F' %} selected{% endif %}>Ж</option>
+            </select>
+            {% if errors.gender %}<p class="form-error">{{ errors.gender }}</p>{% endif %}
+        </div>
+        <div class="hire-form-field">
+            <label for="id_phone">Телефон</label>
+            <input type="tel" name="phone" id="id_phone" class="hire-form-input"
+                   value="{{ values.phone }}" maxlength="20" required>
+            {% if errors.phone %}<p class="form-error">{{ errors.phone }}</p>{% endif %}
+        </div>
+        <div class="hire-form-field">
+            <label for="id_email">Электронная почта</label>
+            <input type="email" name="email" id="id_email" class="hire-form-input"
+                   value="{{ values.email }}" maxlength="100">
+            {% if errors.email %}<p class="form-error">{{ errors.email }}</p>{% endif %}
+        </div>
+    {% endif %}
+    {% if not edit_employee %}{% include "admin_user/employment_fields.html" %}{% endif %}
     <div class="hire-form-actions">
         <button type="submit">{% if edit_employee %}Сохранить{% else %}Принять{% endif %}</button>
         {% if card_url %}

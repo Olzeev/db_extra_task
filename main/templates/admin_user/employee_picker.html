@@ -3,6 +3,13 @@
         <input class="hire-form-input" type="search" aria-label="Поиск сотрудника по имени"
                placeholder="Поиск по имени">
     </div>
-    {{ form_field }}
+    <select name="employment" id="id_employment" class="hire-form-input" size="5" required>
+        <option value="">Выберите сотрудника</option>
+        {% for job in jobs %}
+            {% with id=job.pk|stringformat:"s" %}
+                <option value="{{ id }}"{% if id == values.employment %} selected{% endif %}>{{ job.employee.employee_name }} — {{ job.position.position_name }} ({{ job.assumption_dt }}–{{ job.expiration_dt }})</option>
+            {% endwith %}
+        {% endfor %}
+    </select>
     <p class="employee-picker-empty" aria-live="polite" hidden>Сотрудники не найдены.</p>
 </div>

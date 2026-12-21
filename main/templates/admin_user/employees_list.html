@@ -8,7 +8,7 @@
 
 {% block content %}
     <div class="employee-list-block">
-        {% if not field %}<h1>Сотрудники всех месторождений</h1>{% endif %}
+        {% if not field %}<h1>Сотрудники</h1>{% endif %}
         <a class="employee-tile employee-tile-hire" href="{% url 'admin_hire_employee' %}{% if field %}?field_id={{ field.pk }}{% endif %}">
             <h3 class="employee-tile-title">Принять сотрудника на работу</h3>
         </a>
