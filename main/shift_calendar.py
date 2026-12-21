@@ -55,14 +55,19 @@ def field_calendar(field, requested_day, *, search="", kind="", position_id=""):
     except ValueError:
         selected = today
     selected = min(last, max(first, selected))
-    # Keep the first future page anchored to today, even when there is earlier history.
-    page_start = today.toordinal() + ((selected - today).days // 7) * 7
+    today_number = today.toordinal()
+    if selected <= today:
+        page_end = today_number - ((today - selected).days // 7) * 7
+        page_start = page_end - 6
+    else:
+        page_start = today_number + 1 + (((selected - today).days - 1) // 7) * 7
+        page_end = page_start + 6
     start_day = date.fromordinal(max(first.toordinal(), page_start))
-    end_day = date.fromordinal(min(last.toordinal(), page_start + 6))
-    days = {
-        start_day + timedelta(days=offset): []
-        for offset in range((end_day - start_day).days + 1)
-    }
+    end_day = date.fromordinal(min(last.toordinal(), page_end))
+    dates = range(start_day.toordinal(), end_day.toordinal() + 1)
+    if selected <= today:
+        dates = reversed(dates)
+    days = {date.fromordinal(day): [] for day in dates}
 
     if kind != "absence":
         page_shifts = shifts.filter(shift_dt__range=(start_day, end_day))

@@ -39,16 +39,6 @@ header {
     font-weight: bold;
 }
 
-.header-right {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-}
-
-.header-right form {
-    margin: 0;
-}
-
 main {
     padding-left: 20px;
     padding-right: 20px;

@@ -1,10 +1,8 @@
 from datetime import timedelta
 
-from django.contrib.auth.decorators import login_required
 from django.shortcuts import get_object_or_404, render, redirect
 from django.db import IntegrityError, transaction
 from django.db.models import Prefetch, Q
-from django.contrib.auth.decorators import user_passes_test
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 from .forms import AssignAbsenceForm, AssignShiftForm, DismissEmployeeForm, EmploymentForm, HireEmployeeForm, TransferEmployeeForm
@@ -12,14 +10,12 @@ from .models_mssql import Absence, CareerPosition, Employee, EmployeesRequiremen
 from .shift_calendar import field_calendar
 from django.utils import timezone
 
-@login_required
 def index(request):
-    if request.user.groups.filter(name="admin").exists():
-        
-        return render(request, "admin_user/index.html", context={
-            "fields": Field.objects.using("mssql").all(), 
-        })
-@login_required
+    return render(request, "admin_user/index.html", {
+        "fields": Field.objects.using("mssql").all(),
+    })
+
+
 def admin_main(request, field_id):
     field = get_object_or_404(Field.objects.using("mssql"), pk=field_id)
     return render(request, "admin_user/main.html", {
@@ -33,7 +29,6 @@ def admin_main(request, field_id):
     })
 
 
-@login_required
 @require_http_methods(["GET", "POST"])
 def admin_assign_shift(request, field_id):
     fields = Field.objects.using("mssql")
@@ -87,7 +82,6 @@ def admin_assign_shift(request, field_id):
     return render(request, "admin_user/assign_shift.html", {"field": field, "form": form})
 
 
-@login_required
 @require_http_methods(["GET", "POST"])
 def admin_assign_absence(request, field_id):
     field = get_object_or_404(Field.objects.using("mssql"), pk=field_id)
@@ -126,7 +120,6 @@ def admin_assign_absence(request, field_id):
     return render(request, "admin_user/assign_absence.html", {"field": field, "form": form})
 
 
-@login_required
 def admin_employees_list(request, field_id):
     field = get_object_or_404(Field.objects.using("mssql"), pk=field_id)
     today = timezone.localdate()
@@ -168,7 +161,6 @@ def admin_employees_list(request, field_id):
         "search": search,
     })
 
-@login_required
 @require_http_methods(["GET", "POST"])
 def admin_hire_employee(request, employee_id=None):
     field_id = request.GET.get('field_id', '')
@@ -243,7 +235,6 @@ def admin_hire_employee(request, employee_id=None):
     })
 
 
-@login_required
 def admin_employee_card(request, employee_id):
     employee = get_object_or_404(Employee.objects.using("mssql"), pk=employee_id)
     employments = (
@@ -271,13 +262,11 @@ def admin_employee_card(request, employee_id):
         "can_hire": not active,
     })
 
-@login_required
 def admin_position_card(request, position_id):
     return render(request, "admin_user/position_card.html", {
         "position": CareerPosition.objects.using("mssql").get(position_id=position_id)
     })
 
-@login_required
 def admin_employee_transfer(request, employee_id):
     employees = Employee.objects.using("mssql")
     employee = get_object_or_404(employees, pk=employee_id)
@@ -349,7 +338,6 @@ def admin_employee_transfer(request, employee_id):
     })
 
 
-@login_required
 @require_http_methods(["GET", "POST"])
 @transaction.atomic(using="mssql")
 def admin_employee_dismiss(request, employee_id, employment_id):

@@ -21,15 +21,6 @@
             {% endwith %}
         </nav>
 
-        {% if user.is_authenticated %}
-            <div class="header-right">
-                <span>{{ user.get_username }}</span>
-                <form method="post" action="{% url 'logout' %}">
-                    {% csrf_token %}
-                    <button type="submit">Выйти</button>
-                </form>
-            </div>
-        {% endif %}
     </header>
     <main>
         {% block content %}{% endblock %}
