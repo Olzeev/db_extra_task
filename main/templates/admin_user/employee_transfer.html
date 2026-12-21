@@ -9,8 +9,10 @@
 {% endblock %}
 
 {% block content %}
-<form method="post" class="hire-form" action="{% url 'admin-employee-transfer' employee_id=employee.pk %}?employment_id={{ current_employment.pk }}">
+<form method="post" class="hire-form" action="{% url 'admin-employee-transfer' employee_id=employee.pk %}?employment_id={{ current_employment.pk }}"
+      {% if confirm_transfer %}data-pending-confirmation="Новая работа начинается раньше окончания текущей. Перевести сотрудника на должность «{{ form.cleaned_data.position.position_name }}» на месторождение «{{ form.cleaned_data.field.field_name }}» с {{ form.cleaned_data.assumption_dt }}?"{% endif %}>
     {% csrf_token %}
+    <input type="hidden" name="confirm" value="">
     <h1>Перевод сотрудника</h1>
     <div class="hire-form-field">{{ employee.employee_name }}</div>
     <p class="hire-form-field">
@@ -18,31 +20,21 @@
         {{ current_employment.field.field_name }} (до {{ current_employment.expiration_dt }})
     </p>
     {% if confirm_transfer %}
-        <p class="hire-form-field">
-            Новая работа начинается раньше окончания текущей.
-            Точно перевести сотрудника на должность «{{ form.cleaned_data.position.position_name }}»
-            на месторождение «{{ form.cleaned_data.field.field_name }}» с {{ form.cleaned_data.assumption_dt }}?
-        </p>
-        {% for form_field in form %}{{ form_field.as_hidden }}{% endfor %}
-    {% else %}
-        {% for error in form.non_field_errors %}<p class="form-error">{{ error }}</p>{% endfor %}
-        {% for form_field in form %}
-            <div class="hire-form-field">
-                {{ form_field.label_tag }}
-                {{ form_field }}
-                {% if form_field.name == 'schedule' and not form_field.field.queryset.exists %}
-                    <p>В справочнике пока нет графиков работы.</p>
-                {% endif %}
-                {% for error in form_field.errors %}<p class="form-error">{{ error }}</p>{% endfor %}
-            </div>
-        {% endfor %}
+        <noscript><p class="hire-form-field form-error">Для подтверждения досрочного перевода включите JavaScript.</p></noscript>
     {% endif %}
+    {% for error in form.non_field_errors %}<p class="form-error">{{ error }}</p>{% endfor %}
+    {% for form_field in form %}
+        <div class="hire-form-field">
+            {{ form_field.label_tag }}
+            {{ form_field }}
+            {% if form_field.name == 'schedule' and not form_field.field.queryset.exists %}
+                <p>В справочнике пока нет графиков работы.</p>
+            {% endif %}
+            {% for error in form_field.errors %}<p class="form-error">{{ error }}</p>{% endfor %}
+        </div>
+    {% endfor %}
     <div class="hire-form-actions">
-        {% if confirm_transfer %}
-            <button type="submit" name="confirm" value="yes">Да, перевести</button>
-        {% else %}
-            <button type="submit">Перевести</button>
-        {% endif %}
+        <button type="submit">Перевести</button>
         <a href="{% url 'admin-employee-card' employee_id=employee.pk %}?field_id={{ current_employment.field_id }}">Отмена</a>
     </div>
 </form>

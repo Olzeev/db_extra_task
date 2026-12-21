@@ -7,28 +7,21 @@
 
 {% block content %}
 <section class="hire-form">
-    <h1>{% if confirm_delete %}Удалить отсутствие?{% else %}Отсутствие{% endif %}</h1>
+    <h1>Отсутствие</h1>
     <div class="hire-form-field">
         <strong>{{ absence.employee.employee_name }}</strong>
         <div>{{ absence.absence_type }}</div>
         <p>{{ first_day }}{% if first_day != last_day %} — {{ last_day }}{% endif %}</p>
         <p>{% if absence.is_paid %}Оплачиваемое{% else %}Неоплачиваемое{% endif %} отсутствие</p>
-        {% if confirm_delete %}
-            <p>Запись исчезнет из календарей всех месторождений сотрудника.</p>
-        {% endif %}
     </div>
-    {% if confirm_delete %}
-        <form method="post" class="hire-form-actions">
-            {% csrf_token %}
-            <button type="submit" class="dismiss-action">Удалить отсутствие</button>
-            <a href="{% url 'admin_absence_card' field_id=field.pk absence_id=absence.pk %}">Отмена</a>
-        </form>
-    {% else %}
-        <div class="hire-form-actions">
-            <a href="{% url 'admin_edit_absence' field_id=field.pk absence_id=absence.pk %}">Редактировать</a>
-            <a href="{% url 'admin_delete_absence' field_id=field.pk absence_id=absence.pk %}" class="dismiss-action">Удалить</a>
-        </div>
-        <a class="hire-form-field" href="{{ calendar_url }}">‹ К списку смен</a>
-    {% endif %}
+    <form method="post" class="hire-form-actions"
+          action="{% url 'admin_delete_absence' field_id=field.pk absence_id=absence.pk %}"
+          data-confirm-submit="Вы уверены?">
+        {% csrf_token %}
+        <input type="hidden" name="confirm" value="">
+        <a href="{% url 'admin_edit_absence' field_id=field.pk absence_id=absence.pk %}">Редактировать</a>
+        <button type="submit" class="dismiss-action">Удалить</button>
+    </form>
+    <a class="hire-form-field" href="{{ calendar_url }}">‹ К списку смен</a>
 </section>
 {% endblock %}

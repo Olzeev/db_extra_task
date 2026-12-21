@@ -3,10 +3,9 @@ from datetime import timedelta
 from django.shortcuts import get_object_or_404, render, redirect
 from django.db import IntegrityError, transaction
 from django.db.models import Prefetch, Q
-from django.http import Http404, HttpResponseNotAllowed
+from django.http import Http404, HttpResponseBadRequest
 from django.urls import reverse
-from django.views.decorators.http import require_http_methods
-from .employee_statistics import employee_statistics
+from django.views.decorators.http import require_http_methods, require_POST
 from .forms import AssignAbsenceForm, AssignShiftForm, DismissEmployeeForm, EmploymentForm, HireEmployeeForm, TransferEmployeeForm
 from .models_mssql import Absence, CareerPosition, Employee, EmployeesRequirement, Employment, Field, ScheduleEmployment, WorkSchedule, WorkShift
 from .shift_calendar import field_calendar
@@ -147,20 +146,18 @@ def admin_shift_card(request, field_id, shift_id):
     return render(request, "admin_user/shift_card.html", {"field": shift.requirement.field, "shift": shift})
 
 
-@require_http_methods(["GET", "POST"])
+@require_POST
 def admin_delete_shift(request, field_id, shift_id):
+    if request.POST.get("confirm") != "yes":
+        return HttpResponseBadRequest("Подтверждение удаления не получено.")
     shift = get_object_or_404(
-        WorkShift.objects.using("mssql").select_related("employee", "requirement__field", "requirement__position"),
+        WorkShift.objects.using("mssql"),
         pk=shift_id, requirement__field_id=field_id,
     )
-    if request.method == "POST":
-        shift.delete(using="mssql")
-        return redirect(reverse(
-            "admin_main", kwargs={"field_id": field_id}, query={"day": shift.shift_dt.isoformat()},
-        ))
-    return render(request, "admin_user/shift_card.html", {
-        "field": shift.requirement.field, "shift": shift, "confirm_delete": True,
-    })
+    shift.delete(using="mssql")
+    return redirect(reverse(
+        "admin_main", kwargs={"field_id": field_id}, query={"day": shift.shift_dt.isoformat()},
+    ))
 
 
 def _get_field_absence(field, absence_id):
@@ -268,23 +265,31 @@ def admin_assign_absence(request, field_id, absence_id=None):
     return render(request, "admin_user/assign_absence.html", {"field": field, "form": form, "absence": absence})
 
 
-@require_http_methods(["GET", "POST"])
-def admin_absence_card(request, field_id, absence_id, *, confirm_delete=False):
+@require_http_methods(["GET"])
+def admin_absence_card(request, field_id, absence_id):
     field = get_object_or_404(Field.objects.using("mssql"), pk=field_id)
     absence, employment, first_day, last_day = _get_field_absence(field, absence_id)
     calendar_url = reverse(
         "admin_main", kwargs={"field_id": field_id},
         query={"day": max(first_day, employment.assumption_dt).isoformat()},
     )
-    if request.method == "POST":
-        if not confirm_delete:
-            return HttpResponseNotAllowed(["GET"])
-        absence.delete(using="mssql")
-        return redirect(calendar_url)
     return render(request, "admin_user/absence_card.html", {
         "field": field, "absence": absence, "first_day": first_day, "last_day": last_day,
-        "calendar_url": calendar_url, "confirm_delete": confirm_delete,
+        "calendar_url": calendar_url,
     })
+
+
+@require_POST
+def admin_delete_absence(request, field_id, absence_id):
+    if request.POST.get("confirm") != "yes":
+        return HttpResponseBadRequest("Подтверждение удаления не получено.")
+    field = get_object_or_404(Field.objects.using("mssql"), pk=field_id)
+    absence, employment, first_day, _ = _get_field_absence(field, absence_id)
+    absence.delete(using="mssql")
+    return redirect(reverse(
+        "admin_main", kwargs={"field_id": field_id},
+        query={"day": max(first_day, employment.assumption_dt).isoformat()},
+    ))
 
 
 def admin_employees_list(request, field_id):
@@ -411,8 +416,7 @@ def admin_employee_card(request, employee_id):
         .prefetch_related("scheduleemployment_set__schedule")
         .order_by("assumption_dt")
     )
-    now = timezone.now()
-    today = timezone.localdate(now)
+    today = timezone.localdate()
     active = []
     for employment in employments:
         employment.is_current = employment.assumption_dt <= today <= employment.expiration_dt
@@ -424,7 +428,6 @@ def admin_employee_card(request, employee_id):
         field = active[0].field
     return render(request, "admin_user/employee_card.html", {
         "employee": employee,
-        "statistics": employee_statistics(employee, now),
         "field": field,
         "employments": employments,
         "single_current_employment": active[0] if len(active) == 1 else None,
@@ -535,7 +538,9 @@ def admin_employee_dismiss(request, employee_id, employment_id):
     if form.is_valid():
         dismissal_date = form.cleaned_data["dismissal_date"]
         schedules = employment.scheduleemployment_set.using("mssql").filter(end_dt__gt=dismissal_date)
-        if schedules.filter(start_dt__gte=dismissal_date).exists():
+        if request.POST.get("confirm") != "yes":
+            form.add_error(None, "Подтвердите увольнение в окне браузера.")
+        elif schedules.filter(start_dt__gte=dismissal_date).exists():
             form.add_error("dismissal_date", "Дата увольнения должна быть позже даты начала графика работы.")
         else:
             employment.expiration_dt = dismissal_date

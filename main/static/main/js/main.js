@@ -1,4 +1,23 @@
 document.addEventListener("DOMContentLoaded", () => {
+    for (const form of document.querySelectorAll("form[data-confirm-submit]")) {
+        form.addEventListener("submit", (event) => {
+            const approval = form.elements.namedItem("confirm");
+            approval.value = "";
+            if (window.confirm(form.dataset.confirmSubmit)) {
+                approval.value = "yes";
+            } else {
+                event.preventDefault();
+            }
+        });
+    }
+
+    for (const form of document.querySelectorAll("form[data-pending-confirmation]")) {
+        if (window.confirm(form.dataset.pendingConfirmation)) {
+            form.elements.namedItem("confirm").value = "yes";
+            form.requestSubmit();
+        }
+    }
+
     for (const picker of document.querySelectorAll("[data-employee-picker]")) {
         const search = picker.querySelector('input[type="search"]');
         const select = picker.querySelector("select");

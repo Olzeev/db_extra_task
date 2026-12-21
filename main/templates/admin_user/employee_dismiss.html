@@ -8,13 +8,15 @@
 {% endblock %}
 
 {% block content %}
-<form method="post" class="hire-form">
+<form method="post" class="hire-form" data-confirm-submit="Подтвердить увольнение сотрудника «{{ employee.employee_name }}» на указанную дату?">
     {% csrf_token %}
+    <input type="hidden" name="confirm" value="">
     <h1>Увольнение сотрудника</h1>
     <div class="hire-form-field">
         {{ employee.employee_name }} — {{ employment.position.position_name }},
         {{ field.field_name }}
     </div>
+    {% for error in form.non_field_errors %}<p class="hire-form-field form-error">{{ error }}</p>{% endfor %}
     <div class="hire-form-field">
         {{ form.dismissal_date.label_tag }}
         {{ form.dismissal_date }}

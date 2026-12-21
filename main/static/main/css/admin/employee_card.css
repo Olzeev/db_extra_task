@@ -8,6 +8,10 @@
     padding: 20px;
 }
 
+.emp-card-emp-tile + .emp-card-emp-tile {
+    margin-top: 20px;
+}
+
 .emp-card-transfer-button {
     display: block;
     width: 40%;
@@ -21,26 +25,5 @@
         position: relative;
         top: 10px;
     }
-}
-.emp-card-statistics {
-    margin: 20px 0;
-    max-width: 800px;
-}
-
-.emp-card-statistics-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
-    gap: 12px;
-}
-
-.emp-card-statistics-grid > div {
-    padding: 12px;
-    border-radius: 10px;
-    box-shadow: 0 0 5px grey;
-}
-
-.emp-card-statistics-grid dd {
-    margin: 6px 0 0;
-    font-weight: bold;
 }
 

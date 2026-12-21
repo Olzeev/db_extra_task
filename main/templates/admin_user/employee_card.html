@@ -18,30 +18,6 @@
     <h3>Электронная почта не указана</h3>
 {% endif %}
 
-<section class="emp-card-statistics" aria-labelledby="employee-statistics-title">
-    <h2 id="employee-statistics-title">Статистика за всё время</h2>
-    <dl class="emp-card-statistics-grid">
-        <div>
-            <dt>Прошедшие по расписанию</dt>
-            <dd>Смен: {{ statistics.past_count }} · {{ statistics.past_hours }}</dd>
-        </div>
-        <div>
-            <dt>Из них отмечены выполненными</dt>
-            <dd>Смен: {{ statistics.completed_count }} · {{ statistics.completed_hours }}</dd>
-        </div>
-        <div>
-            <dt>Текущие и предстоящие</dt>
-            <dd>Смен: {{ statistics.upcoming_count }} · {{ statistics.upcoming_hours }}</dd>
-        </div>
-        <div>
-            <dt>Отсутствия</dt>
-            <dd>Дней по сегодня: {{ statistics.days_off }}</dd>
-            <dd>Предстоящих периодов: {{ statistics.upcoming_absences }}</dd>
-        </div>
-    </dl>
-    <p>Часы рассчитаны по времени начала и окончания в расписании.</p>
-</section>
-
 {% if single_current_employment %}
     <a href="{% url 'admin-employee-transfer' employee_id=employee.pk %}?employment_id={{ single_current_employment.pk }}" class="emp-card-transfer-button">
         <h2>Перевести сотрудника</h2>
