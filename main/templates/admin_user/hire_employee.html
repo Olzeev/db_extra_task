@@ -9,7 +9,7 @@
 {% block content %}
 <form method="post" class="hire-form">
     {% csrf_token %}
-    <h1>Прием на работу</h1>
+    <h1>{% if edit_employee %}Редактировать данные сотрудника{% else %}Прием на работу{% endif %}</h1>
     {% if rehire_employee %}
         <div class="hire-form-field">
             <strong>{{ rehire_employee.employee_name }}</strong>
@@ -41,7 +41,7 @@
         </div>
     {% endfor %}
     <div class="hire-form-actions">
-        <button type="submit">Принять</button>
+        <button type="submit">{% if edit_employee %}Сохранить{% else %}Принять{% endif %}</button>
         {% if card_url %}
             <a href="{{ card_url }}">Отмена</a>
         {% elif field %}

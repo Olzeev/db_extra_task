@@ -8,7 +8,8 @@
 
 {% block content %}
     <div class="employee-list-block">
-        <a class="employee-tile employee-tile-hire" href="{% url 'admin_hire_employee' %}?field_id={{ field.field_id }}">
+        {% if not field %}<h1>Сотрудники всех месторождений</h1>{% endif %}
+        <a class="employee-tile employee-tile-hire" href="{% url 'admin_hire_employee' %}{% if field %}?field_id={{ field.pk }}{% endif %}">
             <h3 class="employee-tile-title">Принять сотрудника на работу</h3>
         </a>
         <nav class="list-tabs" aria-label="Список сотрудников">
@@ -25,12 +26,15 @@
             {% if search %}<a href="{% querystring q=None %}">Сбросить</a>{% endif %}
         </form>
         {% for employee in employees %}
-            <a class="employee-tile" href="{% url 'admin-employee-card' employee_id=employee.employee_id %}?field_id={{ field.pk }}">
+            <a class="employee-tile" href="{% url 'admin-employee-card' employee_id=employee.pk %}{% if field %}?field_id={{ field.pk }}{% endif %}">
                 <h3 class="employee-tile-title">{{ employee.employee_name }}</h3>
                 <div class="employee-tile-details">
                     <span class="employee-tile-positions">{{ employee.position_names|join:", " }}</span>
                     <span class="employee-tile-birth-date">{{ employee.birth_dt }}</span>
                 </div>
+                {% if not field and employee.field_names %}
+                    <div class="employee-tile-details">{{ employee.field_names|join:", " }}</div>
+                {% endif %}
                 {% if scope == 'all' and not employee.is_current %}
                     <small>Нет действующего трудоустройства</small>
                 {% endif %}

@@ -9,6 +9,8 @@
 {% block content %}
 {% if field %}
     <p><a href="{% url 'admin_employees_list' field_id=field.pk %}">‹ К списку сотрудников</a></p>
+{% else %}
+    <p><a href="{% url 'admin_all_employees' %}">‹ Ко всем сотрудникам</a></p>
 {% endif %}
 <h1 class="emp-card-title">{{ employee.employee_name }}, {{ employee.birth_dt }}, {% if employee.gender == 'M' %} Муж. {% else %} Жен. {% endif %}</h1>
 <h3 class="emp-card-title">{{ employee.phone }}</h3>
@@ -17,6 +19,10 @@
 {% else %}
     <h3>Электронная почта не указана</h3>
 {% endif %}
+
+<a href="{% url 'admin_edit_employee' employee_id=employee.pk %}{% if field %}?field_id={{ field.pk }}{% endif %}" class="emp-card-transfer-button">
+    <h2>Редактировать данные</h2>
+</a>
 
 {% if single_current_employment %}
     <a href="{% url 'admin-employee-transfer' employee_id=employee.pk %}?employment_id={{ single_current_employment.pk }}" class="emp-card-transfer-button">

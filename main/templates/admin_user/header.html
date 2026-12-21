@@ -13,6 +13,7 @@
         <nav class="header-nav" aria-label="Основная навигация">
             {% with page=request.resolver_match.url_name %}
                 <a href="{% url 'index' %}"{% if page == 'index' %} aria-current="page"{% endif %}>Месторождения</a>
+                <a href="{% url 'admin_all_employees' %}"{% if page == 'admin_all_employees' %} aria-current="page"{% endif %}>Все сотрудники</a>
                 {% if field %}
                     <span class="header-field">{{ field.field_name }}</span>
                     <a href="{% url 'admin_main' field_id=field.pk %}"{% if page == 'admin_main' %} aria-current="page"{% endif %}>Смены</a>

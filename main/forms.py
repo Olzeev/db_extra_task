@@ -135,18 +135,19 @@ class EmploymentForm(forms.Form):
         return data
 
 
-class HireEmployeeForm(EmploymentForm):
-    field_order = ['employee_name', 'birth_dt', 'gender', 'phone', 'email']
-
+class EmployeeForm(forms.Form):
     employee_name = forms.CharField(label='ФИО', max_length=100)
     birth_dt = DayFirstDateField(label='Дата рождения')
     gender = forms.ChoiceField(label='Пол', choices=[('', 'Выберите пол'), ('M', 'М'), ('F', 'Ж')])
     phone = forms.CharField(label='Телефон', max_length=20, widget=forms.TextInput(attrs={'type': 'tel'}))
     email = forms.EmailField(label='Электронная почта', max_length=100, required=False)
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, employee=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self.employee = employee
         self.duplicate_employees = {}
+        for field in self.fields.values():
+            field.widget.attrs['class'] = 'hire-form-input'
 
     def clean_birth_dt(self):
         value = self.cleaned_data['birth_dt']
@@ -161,6 +162,8 @@ class HireEmployeeForm(EmploymentForm):
 
     def check_duplicate_contacts(self, data):
         employees = Employee.objects.using('mssql')
+        if self.employee is not None:
+            employees = employees.exclude(pk=self.employee.pk)
         for field, lookup, message in (
             ('phone', 'phone', 'Этот номер телефона уже указан у сотрудника.'),
             ('email', 'email__iexact', 'Эта почта уже указана у сотрудника.'),
@@ -171,6 +174,10 @@ class HireEmployeeForm(EmploymentForm):
                 if employee:
                     self.duplicate_employees[employee.pk] = employee
                     self.add_error(field, message)
+
+
+class HireEmployeeForm(EmployeeForm, EmploymentForm):
+    field_order = list(EmployeeForm.base_fields)
 
 
 class TransferEmployeeForm(EmploymentForm):

@@ -8,7 +8,7 @@
 {% endblock %}
 
 {% block content %}
-<form method="post" class="hire-form" data-confirm-submit="Подтвердить увольнение сотрудника «{{ employee.employee_name }}» на указанную дату?">
+<form method="post" class="hire-form" data-confirm-submit="Уволить сотрудника «{{ employee.employee_name }}» на указанную дату? Затронутые смены и отсутствия будут удалены.">
     {% csrf_token %}
     <input type="hidden" name="confirm" value="">
     <h1>Увольнение сотрудника</h1>
