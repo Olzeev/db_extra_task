@@ -11,6 +11,16 @@ BEGIN TRY
         ALTER TABLE dbo.work_shift ADD position_id INT NULL
             CONSTRAINT fk_work_shift_position REFERENCES dbo.career_position(position_id);
 
+    IF COL_LENGTH(N'dbo.work_shift', N'requirement_id') IS NOT NULL
+        AND OBJECT_ID(N'dbo.employees_requirement', N'U') IS NOT NULL
+        EXEC sys.sp_executesql N'
+            UPDATE s
+            SET s.field_id = COALESCE(s.field_id, r.field_id),
+                s.position_id = COALESCE(s.position_id, r.position_id)
+            FROM dbo.work_shift AS s
+            INNER JOIN dbo.employees_requirement AS r ON r.requirement_id = s.requirement_id
+            WHERE s.field_id IS NULL OR s.position_id IS NULL;';
+
     IF OBJECT_ID(N'dbo.staffing_plan', N'U') IS NULL
         CREATE TABLE dbo.staffing_plan (
             staffing_plan_id INT IDENTITY(1,1) PRIMARY KEY,

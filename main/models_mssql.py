@@ -45,18 +45,6 @@ class Employee(models.Model):
         db_table = 'employee'
 
 
-class EmployeesRequirement(models.Model):
-    requirement_id = models.AutoField(primary_key=True)
-    field = models.ForeignKey('Field', models.DO_NOTHING)
-    position = models.ForeignKey(CareerPosition, models.DO_NOTHING)
-    start_dt = models.DateTimeField()
-    end_dt = models.DateTimeField()
-
-    class Meta:
-        managed = False
-        db_table = 'employees_requirement'
-
-
 class EmploymentQuerySet(models.QuerySet):
     def covering(self, start, end=None):
         return self.filter(
@@ -144,24 +132,9 @@ class WorkSchedule(models.Model):
         db_table = 'work_schedule'
 
 
-class WorkShiftQuerySet(models.QuerySet):
-    def for_field(self, field_id):
-        return self.filter(
-            models.Q(requirement__field_id=field_id)
-            | models.Q(requirement__isnull=True, field_id=field_id),
-        )
-
-    def for_position(self, position_id):
-        return self.filter(
-            models.Q(requirement__position_id=position_id)
-            | models.Q(requirement__isnull=True, position_id=position_id),
-        )
-
-
 class WorkShift(models.Model):
     work_shift_id = models.AutoField(primary_key=True)
     employee = models.ForeignKey(Employee, models.DO_NOTHING)
-    requirement = models.ForeignKey(EmployeesRequirement, models.SET_NULL, blank=True, null=True)
     field = models.ForeignKey(Field, models.DO_NOTHING, blank=True, null=True)
     position = models.ForeignKey(CareerPosition, models.DO_NOTHING, blank=True, null=True)
     shift_start_dt = models.DateTimeField()
@@ -169,12 +142,6 @@ class WorkShift(models.Model):
     shift_dt = models.DateField()
     is_overtime = models.BooleanField(blank=True, null=True)
     status = models.CharField(max_length=20, db_collation='SQL_Latin1_General_CP1_CI_AS')
-
-    objects = WorkShiftQuerySet.as_manager()
-
-    @property
-    def work_position(self):
-        return self.requirement.position if self.requirement_id is not None else self.position
 
     class Meta:
         managed = False

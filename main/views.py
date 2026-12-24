@@ -3,7 +3,7 @@ from datetime import date, datetime, time, timedelta
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Exists, OuterRef, Prefetch, Q
+from django.db.models import Count, Prefetch, Q
 from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -12,9 +12,9 @@ from django.views.decorators.http import require_http_methods, require_POST
 
 from app.formats.en.formats import DATE_INPUT_FORMAT, TIME_INPUT_FORMAT
 
-from .forms import RequirementForm, StaffingPlanForm
+from .forms import StaffingPlanForm
 from .models_mssql import (
-    Absence, CareerPosition, Employee, EmployeesRequirement,
+    Absence, CareerPosition, Employee,
     Employment, Field, ScheduleEmployment, StaffingPlan, WorkSchedule, WorkShift,
 )
 from .shift_calendar import field_calendar
@@ -189,28 +189,6 @@ def admin_main(request, field_id):
 
 
 @require_http_methods(["GET", "POST"])
-def admin_requirements(request, field_id):
-    field = get_object_or_404(Field.objects.using("mssql"), pk=field_id)
-    requirements = EmployeesRequirement.objects.using("mssql").filter(field=field)
-    form = RequirementForm(request.POST if request.method == "POST" else None)
-    if request.method == "POST" and form.is_valid():
-        requirements.create(field=field, **form.cleaned_data)
-        return redirect("admin_requirements", field_id=field_id)
-
-    show_all = request.GET.get("scope") == "all"
-    assigned = WorkShift.objects.using("mssql").filter(requirement_id=OuterRef("pk"))
-    requirements = requirements.select_related("position").annotate(assigned=Exists(assigned))
-    if not show_all:
-        requirements = requirements.filter(assigned=False)
-    return render(request, "admin_user/requirements.html", {
-        "field": field,
-        "form": form,
-        "show_all": show_all,
-        "requirements": requirements.order_by("-start_dt", "-pk"),
-    })
-
-
-@require_http_methods(["GET", "POST"])
 def admin_staffing_plan(request):
     plans = StaffingPlan.objects.using("mssql")
     form = StaffingPlanForm(
@@ -236,29 +214,22 @@ def admin_staffing_plan(request):
 
 
 @require_http_methods(["GET", "POST"])
-def admin_assign_shift(request, field_id, shift_id=None, requirement_id=None):
+def admin_assign_shift(request, field_id, shift_id=None):
     field = get_object_or_404(Field.objects.using("mssql"), pk=field_id)
     shifts = WorkShift.objects.using("mssql")
-    field_shifts = shifts.for_field(field_id)
-    requirements = EmployeesRequirement.objects.using("mssql").filter(field=field)
+    field_shifts = shifts.filter(field=field)
     shift = None
-    requirement = None
     if shift_id is not None:
-        shift = get_object_or_404(
-            field_shifts.select_related("employee", "requirement__position"), pk=shift_id,
-        )
-        requirement = shift.requirement
-    elif requirement_id is not None:
-        requirement = get_object_or_404(requirements.select_related("position"), pk=requirement_id)
+        shift = get_object_or_404(field_shifts.select_related("employee"), pk=shift_id)
 
     today = timezone.localdate()
     values = {
         "employment": "", "shift_date": today.strftime(DATE_INPUT_FORMAT),
         "start_time": "", "end_time": "",
     }
-    if shift is not None or requirement is not None:
-        start = timezone.localtime(shift.shift_start_dt if shift else requirement.start_dt)
-        end = timezone.localtime(shift.shift_end_dt if shift else requirement.end_dt)
+    if shift is not None:
+        start = timezone.localtime(shift.shift_start_dt)
+        end = timezone.localtime(shift.shift_end_dt)
         values.update(
             shift_date=start.strftime(DATE_INPUT_FORMAT),
             start_time=start.strftime(TIME_INPUT_FORMAT),
@@ -266,18 +237,12 @@ def admin_assign_shift(request, field_id, shift_id=None, requirement_id=None):
         )
 
     jobs = Employment.objects.using("mssql").filter(field=field)
-    if requirement is not None:
-        first_day = timezone.localdate(requirement.start_dt)
-        last_day = timezone.localdate(requirement.end_dt - timedelta(microseconds=1))
-        jobs = jobs.overlapping(first_day, last_day).filter(position_id=requirement.position_id)
-    else:
-        jobs = jobs.overlapping(min(today, shift.shift_dt) if shift else today, None)
+    jobs = jobs.overlapping(min(today, shift.shift_dt) if shift else today, None)
     jobs = list(jobs.select_related("employee", "position").order_by("employee__employee_name", "pk"))
     if shift is not None:
-        position_id = requirement.position_id if requirement is not None else shift.position_id
         matches = [
             job for job in jobs if job.employee_id == shift.employee_id
-            and job.position_id == position_id
+            and job.position_id == shift.position_id
             and job.is_active_on(start.date()) and job.is_active_on((end - timedelta(microseconds=1)).date())
         ]
         if len(matches) == 1:
@@ -303,28 +268,20 @@ def admin_assign_shift(request, field_id, shift_id=None, requirement_id=None):
         last_day = (end - timedelta(microseconds=1)).date()
         with transaction.atomic(using="mssql"):
             employee = _lock_assignment_employee(employment.employee_id, shift)
-            if requirement is not None:
-                requirement = get_object_or_404(requirements.select_for_update(), pk=requirement.pk)
-            position_id = requirement.position_id if requirement is not None else employment.position_id
             saved_shift = (
                 get_object_or_404(field_shifts.select_for_update(), pk=shift.pk)
                 if shift is not None else None
             )
             if saved_shift is not None and (
                 saved_shift.employee_id != shift.employee_id
-                or saved_shift.requirement_id != shift.requirement_id
                 or saved_shift.position_id != shift.position_id
                 or saved_shift.shift_start_dt != shift.shift_start_dt
                 or saved_shift.shift_end_dt != shift.shift_end_dt
             ):
                 errors["general"] = "Смена уже изменена. Откройте её карточку и попробуйте ещё раз."
-            elif requirement is not None and saved_shift is None and shifts.filter(requirement=requirement).exists():
-                errors["general"] = "По этой заявке уже назначен сотрудник."
-            elif requirement is not None and (start < requirement.start_dt or end > requirement.end_dt):
-                errors["general"] = "Начало и окончание смены должны быть в пределах заявки."
             elif employee is None or not Employment.objects.using("mssql").covering(
                 shift_date, last_day,
-            ).filter(pk=employment.pk, field=field, position_id=position_id).exists():
+            ).filter(pk=employment.pk, field=field, position_id=employment.position_id).exists():
                 errors["employment"] = "У сотрудника должно быть действующее трудоустройство на эту должность на всё время смены."
             elif shifts.exclude(pk=shift_id).filter(
                 employee=employee, shift_start_dt__lt=end, shift_end_dt__gt=start,
@@ -335,10 +292,9 @@ def admin_assign_shift(request, field_id, shift_id=None, requirement_id=None):
             ).exists():
                 errors["employment"] = "Сотрудник отсутствует в это время."
             else:
-                direct_position_id = position_id if requirement is None else None
                 if saved_shift is not None:
                     saved_shift.employee = employee
-                    saved_shift.position_id = direct_position_id
+                    saved_shift.position_id = employment.position_id
                     saved_shift.shift_start_dt = start
                     saved_shift.shift_end_dt = end
                     saved_shift.shift_dt = shift_date
@@ -347,8 +303,7 @@ def admin_assign_shift(request, field_id, shift_id=None, requirement_id=None):
                     ])
                     return redirect("admin_shift_card", field_id=field_id, shift_id=saved_shift.pk)
                 shifts.create(
-                    employee=employee, requirement=requirement,
-                    field=field if requirement is None else None, position_id=direct_position_id,
+                    employee=employee, field=field, position_id=employment.position_id,
                     shift_start_dt=start, shift_end_dt=end,
                     shift_dt=shift_date, is_overtime=False, status="ЗАПЛАНИРОВАННО",
                 )
@@ -356,21 +311,16 @@ def admin_assign_shift(request, field_id, shift_id=None, requirement_id=None):
 
     return render(request, "admin_user/assign_shift.html", {
         "field": field, "jobs": jobs, "values": values, "errors": errors, "shift": shift,
-        "requirement": requirement,
-        "assigned": requirement is not None and shift is None and shifts.filter(requirement=requirement).exists(),
     })
 
 
 @require_http_methods(["GET"])
 def admin_shift_card(request, field_id, shift_id):
     shift = get_object_or_404(
-        WorkShift.objects.using("mssql").for_field(field_id).select_related(
-            "employee", "field", "position", "requirement__field", "requirement__position",
-        ),
-        pk=shift_id,
+        WorkShift.objects.using("mssql").select_related("employee", "field", "position"),
+        pk=shift_id, field_id=field_id,
     )
-    field = shift.requirement.field if shift.requirement_id is not None else shift.field
-    return render(request, "admin_user/shift_card.html", {"field": field, "shift": shift})
+    return render(request, "admin_user/shift_card.html", {"field": shift.field, "shift": shift})
 
 
 @require_POST
@@ -378,7 +328,7 @@ def admin_delete_shift(request, field_id, shift_id):
     if request.POST.get("confirm") != "yes":
         return HttpResponseBadRequest("Подтверждение удаления не получено.")
     shift = get_object_or_404(
-        WorkShift.objects.using("mssql").for_field(field_id), pk=shift_id,
+        WorkShift.objects.using("mssql"), pk=shift_id, field_id=field_id,
     )
     shift.delete(using="mssql")
     return redirect(_calendar_url(field_id, shift.shift_dt))
@@ -752,7 +702,8 @@ def _finish_employment(employment, last_day, schedules):
             job for job in other_jobs
             if job.field_id == employment.field_id and job.position_id == employment.position_id
         ]
-        shifts = shifts.for_field(employment.field_id).for_position(employment.position_id).filter(
+        shifts = shifts.filter(
+            field_id=employment.field_id, position_id=employment.position_id,
             shift_dt__gte=employment.assumption_dt,
         )
         shift_ids = []
