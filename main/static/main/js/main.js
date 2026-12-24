@@ -1,4 +1,16 @@
 document.addEventListener("DOMContentLoaded", () => {
+    for (const checkbox of document.querySelectorAll("[data-expiration-date]")) {
+        const expiration = document.getElementById(checkbox.dataset.expirationDate);
+
+        function updateExpiration() {
+            expiration.disabled = checkbox.checked;
+            expiration.required = !checkbox.checked;
+        }
+
+        checkbox.addEventListener("change", updateExpiration);
+        updateExpiration();
+    }
+
     for (const form of document.querySelectorAll("form[data-confirm-submit]")) {
         form.addEventListener("submit", (event) => {
             const approval = form.elements.namedItem("confirm");

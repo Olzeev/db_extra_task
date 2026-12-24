@@ -3,18 +3,22 @@ from datetime import date, datetime, time, timedelta
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
-from django.db.models import Prefetch, Q
+from django.db.models import Exists, OuterRef, Prefetch, Q
 from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST
 
+from .forms import RequirementForm
 from .models_mssql import (
     Absence, CareerPosition, Employee, EmployeesRequirement,
     Employment, Field, ScheduleEmployment, WorkSchedule, WorkShift,
 )
 from .shift_calendar import field_calendar
+
+
+DATE_INPUT_FORMAT = "%d.%m.%Y"
 
 
 def _calendar_url(field_id, day):
@@ -32,12 +36,12 @@ def _lock_assignment_employee(employee_id, previous_assignment):
     return next((employee for employee in employees if employee.pk == employee_id), None)
 
 
-def _available_employments(field, existing_employment_id):
+def _available_employments(field, existing_employment_ids=()):
     today = timezone.localdate()
     jobs = Employment.objects.using("mssql").filter(field=field)
-    available = jobs.filter(assumption_dt__lte=today, expiration_dt__gte=today)
-    if existing_employment_id is not None:
-        available = available | jobs.filter(pk=existing_employment_id)
+    available = jobs.covering(today)
+    if existing_employment_ids:
+        available = available | jobs.filter(pk__in=existing_employment_ids)
     return list(
         available.select_related("employee", "position")
         .order_by("employee__employee_name", "position__position_name", "-assumption_dt")
@@ -45,22 +49,17 @@ def _available_employments(field, existing_employment_id):
 
 
 def _read_date(values, name, errors):
-    for pattern in ("%d/%m/%Y", "%Y-%m-%d"):
-        try:
-            return datetime.strptime(values[name].strip(), pattern).date()
-        except ValueError:
-            pass
-    errors[name] = "Введите дату в формате дд/мм/гггг."
+    try:
+        return datetime.strptime(values[name].strip(), DATE_INPUT_FORMAT).date()
+    except ValueError:
+        errors[name] = "Введите дату в формате дд.мм.гггг."
 
 
 def _assignment_time(values, name, errors):
     try:
-        value = time.fromisoformat(values[name].strip())
-        if value.tzinfo is None:
-            return value
+        return datetime.strptime(values[name].strip(), "%H:%M").time()
     except ValueError:
-        pass
-    errors[name] = "Укажите время в формате чч:мм."
+        errors[name] = "Укажите время в 24-часовом формате, например 17:30."
 
 
 def _selected_employment(jobs, value, errors):
@@ -73,7 +72,7 @@ def _selected_employment(jobs, value, errors):
 def _employee_values(employee=None):
     return {
         "employee_name": employee.employee_name if employee else "",
-        "birth_dt": employee.birth_dt.strftime("%d/%m/%Y") if employee else "",
+        "birth_dt": employee.birth_dt.strftime(DATE_INPUT_FORMAT) if employee else "",
         "gender": employee.gender if employee else "",
         "phone": employee.phone if employee else "",
         "email": (employee.email or "") if employee else "",
@@ -135,6 +134,7 @@ def _employment_values(field_id=None, position_id=None, schedule_id=None):
         "schedule": str(schedule_id) if schedule_id is not None else "",
         "assumption_dt": "",
         "expiration_dt": "",
+        "indefinite": False,
     }
 
 
@@ -150,7 +150,7 @@ def _read_employment(values, options, errors):
             errors[name] = message
         data[name] = selected
     start = _read_date(values, "assumption_dt", errors)
-    end = _read_date(values, "expiration_dt", errors)
+    end = None if values["indefinite"] else _read_date(values, "expiration_dt", errors)
     if start is not None and end is not None and end <= start:
         errors["expiration_dt"] = "Дата окончания должна быть позже даты начала."
     data["assumption_dt"] = start
@@ -162,6 +162,7 @@ def _create_employment(employee, data):
     employment = Employment.objects.using("mssql").create(
         employee=employee, field=data["field"], position=data["position"],
         assumption_dt=data["assumption_dt"], expiration_dt=data["expiration_dt"],
+        contract_type=data["contract_type"],
     )
     ScheduleEmployment.objects.using("mssql").create(
         employment=employment, schedule=data["schedule"],
@@ -189,36 +190,61 @@ def admin_main(request, field_id):
 
 
 @require_http_methods(["GET", "POST"])
-def admin_assign_shift(request, field_id, shift_id=None):
-    fields = Field.objects.using("mssql")
-    field = get_object_or_404(fields, pk=field_id)
+def admin_requirements(request, field_id):
+    field = get_object_or_404(Field.objects.using("mssql"), pk=field_id)
+    requirements = EmployeesRequirement.objects.using("mssql").filter(field=field)
+    form = RequirementForm(request.POST if request.method == "POST" else None)
+    if request.method == "POST" and form.is_valid():
+        requirements.create(field=field, **form.cleaned_data)
+        return redirect("admin_requirements", field_id=field_id)
+
+    assigned = WorkShift.objects.using("mssql").filter(requirement_id=OuterRef("pk"))
+    return render(request, "admin_user/requirements.html", {
+        "field": field,
+        "form": form,
+        "requirements": requirements.select_related("position").annotate(
+            assigned=Exists(assigned),
+        ).order_by("-start_dt", "-pk"),
+    })
+
+
+@require_http_methods(["GET", "POST"])
+def admin_assign_shift(request, field_id, shift_id=None, requirement_id=None):
+    if shift_id is None and requirement_id is None:
+        return redirect("admin_requirements", field_id=field_id)
+
+    field = get_object_or_404(Field.objects.using("mssql"), pk=field_id)
     shifts = WorkShift.objects.using("mssql")
+    requirements = EmployeesRequirement.objects.using("mssql").filter(field=field)
     shift = None
-    existing_employment_id = None
-    values = {
-        "employment": "", "shift_date": timezone.localdate().strftime("%d/%m/%Y"),
-        "start_time": "", "end_time": "",
-    }
     if shift_id is not None:
         shift = get_object_or_404(
-            shifts.select_related("employee", "requirement"),
+            shifts.select_related("employee", "requirement__position"),
             pk=shift_id, requirement__field=field,
         )
-        start = timezone.localtime(shift.shift_start_dt)
-        end = timezone.localtime(shift.shift_end_dt)
-        existing_employment_id = (
-            Employment.objects.using("mssql").filter(
-                employee_id=shift.employee_id, field=field, position_id=shift.requirement.position_id,
-                assumption_dt__lte=start.date(), expiration_dt__gte=(end - timedelta(microseconds=1)).date(),
-            ).order_by("-assumption_dt", "-pk").values_list("pk", flat=True).first()
-        )
-        values = {
-            "employment": str(existing_employment_id) if existing_employment_id is not None else "",
-            "shift_date": shift.shift_dt.strftime("%d/%m/%Y"),
-            "start_time": start.strftime("%H:%M"),
-            "end_time": end.strftime("%H:%M"),
-        }
-    jobs = _available_employments(field, existing_employment_id)
+        requirement = shift.requirement
+    else:
+        requirement = get_object_or_404(requirements.select_related("position"), pk=requirement_id)
+
+    start = timezone.localtime(shift.shift_start_dt if shift else requirement.start_dt)
+    end = timezone.localtime(shift.shift_end_dt if shift else requirement.end_dt)
+    values = {
+        "employment": "", "shift_date": start.strftime(DATE_INPUT_FORMAT),
+        "start_time": start.strftime("%H:%M"), "end_time": end.strftime("%H:%M"),
+    }
+    first_day = timezone.localdate(requirement.start_dt)
+    last_day = timezone.localdate(requirement.end_dt - timedelta(microseconds=1))
+    jobs = list(Employment.objects.using("mssql").filter(
+        field=field, position_id=requirement.position_id,
+    ).overlapping(first_day, last_day).select_related("employee", "position").order_by("employee__employee_name", "pk"))
+    if shift is not None:
+        matches = [
+            job for job in jobs if job.employee_id == shift.employee_id
+            and job.is_active_on(start.date()) and job.is_active_on((end - timedelta(microseconds=1)).date())
+        ]
+        if len(matches) == 1:
+            values["employment"] = str(matches[0].pk)
+
     errors = {}
     if request.method == "POST":
         values = {name: request.POST.get(name, "") for name in values}
@@ -239,6 +265,7 @@ def admin_assign_shift(request, field_id, shift_id=None):
         last_day = (end - timedelta(microseconds=1)).date()
         with transaction.atomic(using="mssql"):
             employee = _lock_assignment_employee(employment.employee_id, shift)
+            requirement = get_object_or_404(requirements.select_for_update(), pk=requirement.pk)
             saved_shift = (
                 get_object_or_404(shifts.select_for_update(), pk=shift.pk, requirement__field=field)
                 if shift is not None else None
@@ -250,10 +277,14 @@ def admin_assign_shift(request, field_id, shift_id=None):
                 or saved_shift.shift_end_dt != shift.shift_end_dt
             ):
                 errors["general"] = "Смена уже изменена. Откройте её карточку и попробуйте ещё раз."
-            elif employee is None or not Employment.objects.using("mssql").filter(
-                pk=employment.pk, assumption_dt__lte=shift_date, expiration_dt__gte=last_day,
-            ).exists():
-                errors["employment"] = "Трудоустройство на этом месторождении должно действовать в течение всей смены."
+            elif saved_shift is None and shifts.filter(requirement=requirement).exists():
+                errors["general"] = "По этой потребности уже назначен сотрудник."
+            elif start < requirement.start_dt or end > requirement.end_dt:
+                errors["general"] = "Начало и окончание смены должны быть в пределах потребности."
+            elif employee is None or not Employment.objects.using("mssql").covering(
+                shift_date, last_day,
+            ).filter(pk=employment.pk, field=field, position_id=requirement.position_id).exists():
+                errors["employment"] = "У сотрудника должно быть действующее трудоустройство на эту должность на всё время смены."
             elif shifts.exclude(pk=shift_id).filter(
                 employee=employee, shift_start_dt__lt=end, shift_end_dt__gt=start,
             ).exists():
@@ -263,38 +294,26 @@ def admin_assign_shift(request, field_id, shift_id=None):
             ).exists():
                 errors["employment"] = "Сотрудник отсутствует в это время."
             else:
-                get_object_or_404(fields.select_for_update(), pk=field_id)
-                requirements = EmployeesRequirement.objects.using("mssql")
-                matching_requirements = requirements.filter(
-                    field=field, position=employment.position, start_dt__lte=start, end_dt__gte=end,
-                )
-                requirement = None
-                if saved_shift is not None:
-                    requirement = matching_requirements.filter(pk=saved_shift.requirement_id).first()
-                if requirement is None:
-                    requirement = matching_requirements.order_by("pk").first()
-                if requirement is None:
-                    requirement = requirements.create(
-                        field=field, position=employment.position, start_dt=start, end_dt=end,
-                    )
                 if saved_shift is not None:
                     saved_shift.employee = employee
-                    saved_shift.requirement = requirement
                     saved_shift.shift_start_dt = start
                     saved_shift.shift_end_dt = end
                     saved_shift.shift_dt = shift_date
                     saved_shift.save(using="mssql", update_fields=[
-                        "employee", "requirement", "shift_start_dt", "shift_end_dt", "shift_dt",
+                        "employee", "shift_start_dt", "shift_end_dt", "shift_dt",
                     ])
                     return redirect("admin_shift_card", field_id=field_id, shift_id=saved_shift.pk)
                 shifts.create(
-                    employee=employee, requirement=requirement, shift_start_dt=start, shift_end_dt=end,
+                    employee=employee, requirement=requirement,
+                    shift_start_dt=start, shift_end_dt=end,
                     shift_dt=shift_date, is_overtime=False, status="ЗАПЛАНИРОВАННО",
                 )
                 return redirect(_calendar_url(field_id, shift_date))
 
     return render(request, "admin_user/assign_shift.html", {
         "field": field, "jobs": jobs, "values": values, "errors": errors, "shift": shift,
+        "requirement": requirement,
+        "assigned": shift is None and shifts.filter(requirement=requirement).exists(),
     })
 
 
@@ -327,11 +346,8 @@ def _get_field_absence(field, absence_id):
     last_day = timezone.localdate(absence.end_dt - timedelta(microseconds=1))
     employments = Employment.objects.using("mssql").filter(
         employee_id=absence.employee_id, field=field,
-        assumption_dt__lte=last_day, expiration_dt__gte=first_day,
-    )
-    employment = employments.filter(
-        assumption_dt__lte=first_day, expiration_dt__gte=last_day,
-    ).order_by("-assumption_dt", "-pk").first()
+    ).overlapping(first_day, last_day)
+    employment = employments.covering(first_day, last_day).order_by("-assumption_dt", "-pk").first()
     if employment is None:
         employment = employments.order_by("assumption_dt", "pk").first()
     if employment is None:
@@ -347,8 +363,8 @@ def admin_assign_absence(request, field_id, absence_id=None):
     absence = None
     existing_employment_id = None
     values = {
-        "employment": "", "absence_type": "", "start_date": today.strftime("%d/%m/%Y"),
-        "end_date": today.strftime("%d/%m/%Y"), "is_paid": False,
+        "employment": "", "absence_type": "", "start_date": today.strftime(DATE_INPUT_FORMAT),
+        "end_date": today.strftime(DATE_INPUT_FORMAT), "is_paid": False,
     }
     if absence_id is not None:
         absence, previous_job, first_day, last_day = _get_field_absence(field, absence_id)
@@ -356,11 +372,11 @@ def admin_assign_absence(request, field_id, absence_id=None):
         values = {
             "employment": str(existing_employment_id),
             "absence_type": absence.absence_type,
-            "start_date": first_day.strftime("%d/%m/%Y"),
-            "end_date": last_day.strftime("%d/%m/%Y"),
+            "start_date": first_day.strftime(DATE_INPUT_FORMAT),
+            "end_date": last_day.strftime(DATE_INPUT_FORMAT),
             "is_paid": absence.is_paid,
         }
-    jobs = _available_employments(field, existing_employment_id)
+    jobs = _available_employments(field, [existing_employment_id] if absence is not None else [])
     errors = {}
     if request.method == "POST":
         values = {name: request.POST.get(name, "") for name in values}
@@ -397,9 +413,9 @@ def admin_assign_absence(request, field_id, absence_id=None):
                 or saved_absence.end_dt != absence.end_dt
             ):
                 errors["general"] = "Отсутствие уже изменено. Откройте его карточку и попробуйте ещё раз."
-            elif employee is None or (not unchanged_assignment and not Employment.objects.using("mssql").filter(
-                pk=employment.pk, assumption_dt__lte=start_date, expiration_dt__gte=end_date,
-            ).exists()):
+            elif employee is None or (not unchanged_assignment and not Employment.objects.using("mssql").covering(
+                start_date, end_date,
+            ).filter(pk=employment.pk).exists()):
                 errors["employment"] = "Трудоустройство на этом месторождении должно действовать весь период отсутствия."
             elif not unchanged_assignment and absences.exclude(pk=absence_id).filter(
                 employee=employee, start_dt__lt=end, end_dt__gt=start,
@@ -464,7 +480,7 @@ def admin_employees_list(request, field_id=None):
     if field:
         employments = employments.filter(field=field)
     if scope == "active":
-        employments = employments.filter(assumption_dt__lte=today, expiration_dt__gte=today)
+        employments = employments.covering(today)
 
     employees = Employee.objects.using("mssql")
     if field or scope == "active":
@@ -485,7 +501,7 @@ def admin_employees_list(request, field_id=None):
     for employee in employees:
         current = [
             job for job in employee.field_employments
-            if job.assumption_dt <= today <= job.expiration_dt
+            if job.is_active_on(today)
         ]
         employee.is_current = bool(current)
         employee.position_names = list(dict.fromkeys(
@@ -507,6 +523,7 @@ def admin_hire_employee(request, employee_id=None):
     options = _employment_options()
     field_id = request.GET.get("field_id")
     field = next((option for option in options["field"] if str(option.pk) == field_id), None)
+    contract_type = Employment.ContractType.MAIN
     employee = None
     card_url = None
     schedule_id = None
@@ -516,8 +533,8 @@ def admin_hire_employee(request, employee_id=None):
         employee = get_object_or_404(employee_queryset, pk=employee_id)
         employments = Employment.objects.using('mssql').filter(employee=employee)
         card_url = reverse('admin-employee-card', kwargs={'employee_id': employee.pk})
-        if employments.filter(assumption_dt__lte=today, expiration_dt__gte=today).exists():
-            return redirect(card_url)
+        if request.GET.get("contract_type") == Employment.ContractType.INTERNAL:
+            contract_type = Employment.ContractType.INTERNAL
 
         previous = (
             employments.filter(expiration_dt__lt=today).select_related('field')
@@ -530,13 +547,21 @@ def admin_hire_employee(request, employee_id=None):
             ).first()
 
     values = _employment_values(field.pk if field else None, schedule_id=schedule_id)
+    values["contract_type"] = contract_type
     if employee is None:
         values.update(_employee_values())
     errors = {}
     duplicates = []
     if request.method == "POST":
         values = {name: request.POST.get(name, "") for name in values}
+        values["indefinite"] = values["indefinite"] == "1"
         data = _read_employment(values, options, errors)
+        contract_type = values["contract_type"]
+        data["contract_type"] = contract_type
+        if contract_type not in Employment.ContractType.values:
+            errors["contract_type"] = "Выберите вид трудового договора."
+        elif contract_type == Employment.ContractType.INTERNAL and employee is None:
+            errors["contract_type"] = "Внутреннее совместительство оформляется из карточки сотрудника с основным договором."
         if employee is None:
             personal = _read_employee(values, errors)
             duplicates = _duplicate_contacts(personal, errors)
@@ -546,11 +571,12 @@ def admin_hire_employee(request, employee_id=None):
             with transaction.atomic(using='mssql'):
                 if employee is not None:
                     hire_employee = get_object_or_404(employee_queryset.select_for_update(), pk=employee.pk)
-                    if employments.filter(
-                        Q(assumption_dt__lte=today, expiration_dt__gte=today)
-                        | Q(assumption_dt__lte=data['expiration_dt'], expiration_dt__gte=data['assumption_dt'])
-                    ).exists():
-                        errors["general"] = "У сотрудника уже есть действующее или пересекающееся трудоустройство."
+                    main_jobs = employments.filter(contract_type=Employment.ContractType.MAIN)
+                    start, end = data["assumption_dt"], data["expiration_dt"]
+                    if contract_type == Employment.ContractType.INTERNAL and not main_jobs.covering(start).exists():
+                        errors["contract_type"] = "На дату начала работы у сотрудника должен действовать основной договор."
+                    elif contract_type == Employment.ContractType.MAIN and main_jobs.overlapping(start, end).exists():
+                        errors["contract_type"] = "На этот период у сотрудника уже есть основной договор."
                 else:
                     hire_employee = employee_queryset.create(**personal)
 
@@ -569,6 +595,7 @@ def admin_hire_employee(request, employee_id=None):
     return render(request, 'admin_user/hire_employee.html', {
         'field': field,
         'options': options,
+        'contract_types': Employment.ContractType.choices,
         'values': values,
         'errors': errors,
         'duplicates': duplicates,
@@ -629,7 +656,7 @@ def admin_employee_card(request, employee_id):
     today = timezone.localdate()
     active = []
     for employment in employments:
-        employment.is_current = employment.assumption_dt <= today <= employment.expiration_dt
+        employment.is_current = employment.is_active_on(today)
         if employment.is_current:
             active.append(employment)
     field_id = request.GET.get("field_id")
@@ -641,7 +668,12 @@ def admin_employee_card(request, employee_id):
         "field": field,
         "employments": employments,
         "single_current_employment": active[0] if len(active) == 1 else None,
-        "can_hire": not active,
+        "can_hire": not any(job.contract_type == Employment.ContractType.MAIN for job in active),
+        "can_hire_internal": any(
+            job.contract_type == Employment.ContractType.MAIN
+            and (job.expiration_dt is None or job.expiration_dt >= today)
+            for job in employments
+        ),
     })
 
 def admin_position_card(request, position_id):
@@ -651,24 +683,46 @@ def admin_position_card(request, position_id):
 
 
 def _finish_employment(employment, last_day, schedules):
-    if last_day == employment.expiration_dt:
+    old_end = employment.expiration_dt
+    if last_day == old_end:
         return
 
-    next_day = last_day + timedelta(days=1)
-    cutoff = max(timezone.now(), timezone.make_aware(datetime.combine(next_day, time.min)))
-    old_end = timezone.make_aware(datetime.combine(employment.expiration_dt, time.max))
-    if cutoff <= old_end:
-        WorkShift.objects.using("mssql").filter(
-            employee_id=employment.employee_id,
+    if last_day < date.max:
+        next_day = last_day + timedelta(days=1)
+        cutoff = max(timezone.now(), timezone.make_aware(datetime.combine(next_day, time.min)))
+        shifts = WorkShift.objects.using("mssql").filter(employee_id=employment.employee_id, shift_end_dt__gt=cutoff)
+        absences = Absence.objects.using("mssql").filter(employee_id=employment.employee_id, end_dt__gt=cutoff)
+        if old_end is not None:
+            old_end_dt = timezone.make_aware(datetime.combine(old_end, time.max))
+            shifts = shifts.filter(shift_start_dt__lte=old_end_dt)
+            absences = absences.filter(start_dt__lte=old_end_dt)
+
+        other_jobs = list(
+            Employment.objects.using("mssql").filter(employee_id=employment.employee_id).exclude(pk=employment.pk)
+        )
+        same_role = [
+            job for job in other_jobs
+            if job.field_id == employment.field_id and job.position_id == employment.position_id
+        ]
+        shifts = shifts.filter(
             requirement__field_id=employment.field_id,
-            requirement__position_id=employment.position_id,
-            shift_dt__gte=employment.assumption_dt,
-            shift_start_dt__lte=old_end,
-            shift_end_dt__gt=cutoff,
-        ).delete()
-        Absence.objects.using("mssql").filter(
-            employee_id=employment.employee_id, start_dt__lte=old_end, end_dt__gt=cutoff,
-        ).delete()
+            requirement__position_id=employment.position_id, shift_dt__gte=employment.assumption_dt,
+        )
+        shift_ids = []
+        for shift in shifts:
+            end = timezone.localdate(shift.shift_end_dt - timedelta(microseconds=1))
+            if not any(job.is_active_on(shift.shift_dt) and job.is_active_on(end) for job in same_role):
+                shift_ids.append(shift.pk)
+        shifts.filter(pk__in=shift_ids).delete()
+
+        # Отсутствие относится к сотруднику и может действовать по другому договору.
+        absence_ids = []
+        for absence in absences:
+            start = timezone.localdate(absence.start_dt)
+            end = timezone.localdate(absence.end_dt - timedelta(microseconds=1))
+            if not any(job.overlaps(start, end) for job in other_jobs):
+                absence_ids.append(absence.pk)
+        absences.filter(pk__in=absence_ids).delete()
 
     employment.expiration_dt = last_day
     employment.save(using="mssql", update_fields=["expiration_dt"])
@@ -682,7 +736,7 @@ def admin_employee_transfer(request, employee_id):
     today = timezone.localdate()
     current_employments = (
         Employment.objects.using("mssql")
-        .filter(employee=employee, assumption_dt__lte=today, expiration_dt__gte=today)
+        .covering(today).filter(employee=employee)
         .select_related("position", "field")
         .order_by("assumption_dt", "pk")
     )
@@ -702,6 +756,7 @@ def admin_employee_transfer(request, employee_id):
     data = {}
     if request.method == "POST":
         values = {name: request.POST.get(name, "") for name in _employment_values()}
+        values["indefinite"] = values["indefinite"] == "1"
         data = _read_employment(values, options, errors)
         with transaction.atomic(using="mssql"):
             get_object_or_404(employees.select_for_update(), pk=employee_id)
@@ -709,22 +764,27 @@ def admin_employee_transfer(request, employee_id):
             if current is None:
                 return redirect(card_url, employee_id=employee_id)
             if not errors:
+                data["contract_type"] = current.contract_type
                 new_start = data["assumption_dt"]
-                shortens_current = new_start <= current.expiration_dt
+                shortens_current = current.expiration_dt is None or new_start <= current.expiration_dt
                 same_job = current.position_id == data["position"].pk and current.field_id == data["field"].pk
+                other_jobs = Employment.objects.using("mssql").filter(
+                    employee=employee, contract_type=current.contract_type,
+                ).exclude(pk=current.pk).overlapping(new_start, data["expiration_dt"])
                 if shortens_current and same_job:
                     errors["assumption_dt"] = "На той же должности и месторождении новая работа должна начаться после окончания текущей."
                 elif shortens_current and (new_start - current.assumption_dt).days < 2:
                     errors["assumption_dt"] = "Дата слишком ранняя: у текущей работы дата окончания должна быть позже даты начала."
-                elif Employment.objects.using("mssql").filter(
-                    employee=employee, position=data["position"], field=data["field"],
-                    assumption_dt__lte=data["expiration_dt"], expiration_dt__gte=new_start,
-                ).exclude(pk=current.pk).exists():
+                elif current.contract_type == Employment.ContractType.MAIN and other_jobs.exists():
+                    errors["assumption_dt"] = "На этот период у сотрудника уже есть основной договор."
+                elif other_jobs.filter(position=data["position"], field=data["field"]).exists():
                     errors["assumption_dt"] = "На этой должности и месторождении уже есть трудоустройство на пересекающийся период."
 
                 previous_end = new_start - timedelta(days=1) if shortens_current and not errors else None
                 if previous_end is not None:
-                    schedules = current.scheduleemployment_set.using("mssql").filter(end_dt__gt=previous_end)
+                    schedules = current.scheduleemployment_set.using("mssql").filter(
+                        Q(end_dt__isnull=True) | Q(end_dt__gt=previous_end),
+                    )
                     if schedules.filter(start_dt__gte=previous_end).exists():
                         errors["assumption_dt"] = "Дата слишком ранняя: у текущего графика дата окончания должна быть позже даты начала."
 
@@ -749,6 +809,7 @@ def admin_employee_transfer(request, employee_id):
             position_id=current.position_id,
             schedule_id=assignment.schedule_id if assignment else None,
         )
+        values["indefinite"] = current.expiration_dt is None
 
     return render(request, "admin_user/employee_transfer.html", {
         "employee": employee,
@@ -771,18 +832,16 @@ def admin_employee_dismiss(request, employee_id, employment_id):
     employee = get_object_or_404(employees, pk=employee_id)
     today = timezone.localdate()
     employment = get_object_or_404(
-        Employment.objects.using("mssql").select_related("position", "field"),
+        Employment.objects.using("mssql").covering(today).select_related("position", "field"),
         pk=employment_id,
         employee=employee,
-        assumption_dt__lte=today,
-        expiration_dt__gte=today,
     )
     card_url = reverse(
         "admin-employee-card",
         kwargs={"employee_id": employee.pk},
         query={"field_id": employment.field_id},
     )
-    values = {"dismissal_date": today.strftime("%d/%m/%Y")}
+    values = {"dismissal_date": today.strftime(DATE_INPUT_FORMAT)}
     errors = {}
     if request.method == "POST":
         values["dismissal_date"] = request.POST.get("dismissal_date", "")
@@ -790,11 +849,13 @@ def admin_employee_dismiss(request, employee_id, employment_id):
         if dismissal_date is not None:
             if dismissal_date <= employment.assumption_dt:
                 errors["dismissal_date"] = "Дата увольнения должна быть позже даты начала работы."
-            elif dismissal_date > employment.expiration_dt:
+            elif employment.expiration_dt is not None and dismissal_date > employment.expiration_dt:
                 errors["dismissal_date"] = "Дата увольнения не может быть позже текущей даты окончания работы."
 
     if request.method == "POST" and not errors:
-        schedules = employment.scheduleemployment_set.using("mssql").filter(end_dt__gt=dismissal_date)
+        schedules = employment.scheduleemployment_set.using("mssql").filter(
+            Q(end_dt__isnull=True) | Q(end_dt__gt=dismissal_date),
+        )
         if request.POST.get("confirm") != "yes":
             errors["general"] = "Подтвердите увольнение в окне браузера."
         elif schedules.filter(start_dt__gte=dismissal_date).exists():

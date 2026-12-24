@@ -28,7 +28,7 @@
     min-width: 0;
 }
 
-.list-filters :is(input[type="search"], select, button) {
+.list-filters :is(input[type="search"], input[type="datetime-local"], select, button) {
     min-height: 36px;
     max-width: 100%;
     font: inherit;

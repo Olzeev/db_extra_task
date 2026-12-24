@@ -37,6 +37,11 @@
         <h2>Принять на работу</h2>
     </a>
 {% endif %}
+{% if can_hire_internal %}
+    <a href="{% url 'admin_rehire_employee' employee_id=employee.pk %}?contract_type=internal{% if field %}&amp;field_id={{ field.pk }}{% endif %}" class="emp-card-transfer-button">
+        <h2>Оформить внутреннее совместительство</h2>
+    </a>
+{% endif %}
 
 {% for employment in employments %}
     <div class="emp-card-emp-tile">
@@ -44,11 +49,12 @@
             <a href="{% url 'admin-position-card' position_id=employment.position.position_id %}">
                 <h3>{{ employment.position.position_name }}</h3>
             </a>
-            <h3 style="position: absolute; right: 20px">{{ employment.assumption_dt }} — {{ employment.expiration_dt }}</h3>
+            <h3 style="position: absolute; right: 20px">{{ employment.assumption_dt }} — {{ employment.expiration_dt|default_if_none:"бессрочно" }}</h3>
         </div>
         <a href="{% url 'admin_main' field_id=employment.field.field_id %}">
             {{ employment.field.field_name }}
         </a>
+        <p>{{ employment.get_contract_type_display }}</p>
         <p>График работы: {{ employment.scheduleemployment_set.all.0.schedule.schedule_type|default:"не указан" }} 
             ({{ employment.scheduleemployment_set.all.0.schedule.work_day_start_time}} - {{ employment.scheduleemployment_set.all.0.schedule.work_day_end_time}}){% if employment.scheduleemployment_set.all.0.schedule.is_night_shift %}, Ночная смена
             {% endif %}

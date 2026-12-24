@@ -20,6 +20,8 @@ from main import views
 urlpatterns = [
     path('', views.index, name='index'),
     path('admin-main/<int:field_id>/', views.admin_main, name='admin_main'), 
+    path('admin-main/<int:field_id>/requirements/', views.admin_requirements, name='admin_requirements'),
+    path('admin-main/<int:field_id>/requirements/<int:requirement_id>/assign/', views.admin_assign_shift, name='admin_assign_requirement'),
     path('admin-main/<int:field_id>/assign-shift/', views.admin_assign_shift, name='admin_assign_shift'),
     path('admin-main/<int:field_id>/shift/<int:shift_id>/', views.admin_shift_card, name='admin_shift_card'),
     path('admin-main/<int:field_id>/shift/<int:shift_id>/edit/', views.admin_assign_shift, name='admin_edit_shift'),

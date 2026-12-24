@@ -57,18 +57,44 @@ class EmployeesRequirement(models.Model):
         db_table = 'employees_requirement'
 
 
+class EmploymentQuerySet(models.QuerySet):
+    def covering(self, start, end=None):
+        return self.filter(
+            models.Q(expiration_dt__isnull=True) | models.Q(expiration_dt__gte=end or start),
+            assumption_dt__lte=start,
+        )
+
+    def overlapping(self, start, end):
+        jobs = self.filter(models.Q(expiration_dt__isnull=True) | models.Q(expiration_dt__gte=start))
+        return jobs.filter(assumption_dt__lte=end) if end is not None else jobs
+
+
 class Employment(models.Model):
+    class ContractType(models.TextChoices):
+        MAIN = 'main', 'Основной договор'
+        EXTERNAL = 'external', 'Внешнее совместительство'
+        INTERNAL = 'internal', 'Внутреннее совместительство'
+
     employment_id = models.AutoField(primary_key=True)
     field = models.ForeignKey('Field', models.DO_NOTHING)
     employee = models.ForeignKey(Employee, models.DO_NOTHING)
     position = models.ForeignKey(CareerPosition, on_delete=models.CASCADE)
     assumption_dt = models.DateField()
-    expiration_dt = models.DateField()
+    expiration_dt = models.DateField(null=True, blank=True)
+    contract_type = models.CharField(max_length=8, choices=ContractType, default=ContractType.MAIN)
+
+    objects = EmploymentQuerySet.as_manager()
+
+    def is_active_on(self, day):
+        return self.assumption_dt <= day and (self.expiration_dt is None or day <= self.expiration_dt)
+
+    def overlaps(self, start, end):
+        return self.assumption_dt <= end and (self.expiration_dt is None or self.expiration_dt >= start)
 
     class Meta:
         managed = False
         db_table = 'employment'
-        unique_together = (('field', 'employee', 'position', 'assumption_dt'),)
+        unique_together = (('field', 'employee', 'position', 'assumption_dt', 'contract_type'),)
 
 
 class Field(models.Model):
@@ -87,7 +113,7 @@ class ScheduleEmployment(models.Model):
     employment = models.ForeignKey(Employment, on_delete=models.CASCADE)
     schedule = models.ForeignKey('WorkSchedule', models.DO_NOTHING)
     start_dt = models.DateField()
-    end_dt = models.DateField()
+    end_dt = models.DateField(null=True, blank=True)
 
     class Meta:
         managed = False

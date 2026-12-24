@@ -7,7 +7,7 @@
         <option value="">Выберите сотрудника</option>
         {% for job in jobs %}
             {% with id=job.pk|stringformat:"s" %}
-                <option value="{{ id }}"{% if id == values.employment %} selected{% endif %}>{{ job.employee.employee_name }} — {{ job.position.position_name }} ({{ job.assumption_dt }}–{{ job.expiration_dt }})</option>
+                <option value="{{ id }}"{% if id == values.employment %} selected{% endif %}>{{ job.employee.employee_name }} — {{ job.position.position_name }}, {{ job.get_contract_type_display }} ({{ job.assumption_dt }}–{{ job.expiration_dt|default_if_none:"бессрочно" }})</option>
             {% endwith %}
         {% endfor %}
     </select>

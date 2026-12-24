@@ -40,7 +40,7 @@
         <div class="hire-form-field">
             <label for="id_birth_dt">Дата рождения</label>
             <input type="text" name="birth_dt" id="id_birth_dt" class="hire-form-input"
-                   value="{{ values.birth_dt }}" placeholder="дд/мм/гггг" maxlength="10" required>
+                   value="{{ values.birth_dt }}" placeholder="дд.мм.гггг" maxlength="10" required>
             {% if errors.birth_dt %}<p class="form-error">{{ errors.birth_dt }}</p>{% endif %}
         </div>
         <div class="hire-form-field">

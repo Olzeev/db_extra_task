@@ -27,6 +27,13 @@
 .hire-form-field .hire-form-input { width: 100%; left: auto; }
 .form-error { color: #b00020; }
 
+.hire-form-checkbox {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 6px 0;
+}
+
 .hire-existing-link {
     display: block;
     padding: 8px 10px;

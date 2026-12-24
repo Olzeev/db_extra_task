@@ -5,6 +5,16 @@
 {% block form_heading %}{% if shift %}Редактировать смену{% else %}Назначить смену{% endif %}{% endblock %}
 
 {% block form_intro %}
+    <p class="hire-form-field">
+        Потребность №{{ requirement.pk }} · {{ requirement.position.position_name }}<br>
+        {{ requirement.start_dt|date:'d.m.Y H:i' }} — {{ requirement.end_dt|date:'d.m.Y H:i' }}
+    </p>
+    {% if assigned and not errors.general %}
+        <p class="hire-form-field form-error">По этой потребности уже назначен сотрудник.</p>
+    {% endif %}
+    {% if not jobs %}
+        <p class="hire-form-field">На эту должность в указанный период нет сотрудников.</p>
+    {% endif %}
     {% if shift and not values.employment %}
         <p class="hire-form-field">Текущий сотрудник: {{ shift.employee.employee_name }}. Выберите трудоустройство для этой смены.</p>
     {% endif %}
@@ -14,17 +24,19 @@
     <div class="hire-form-field">
         <label for="id_shift_date">Дата смены:</label>
         <input type="text" name="shift_date" id="id_shift_date" class="hire-form-input"
-               value="{{ values.shift_date }}" placeholder="дд/мм/гггг" maxlength="10" required>
+               value="{{ values.shift_date }}" placeholder="дд.мм.гггг" maxlength="10" required>
         {% if errors.shift_date %}<p class="form-error">{{ errors.shift_date }}</p>{% endif %}
     </div>
     <div class="hire-form-field">
         <label for="id_start_time">Начало:</label>
-        <input type="time" name="start_time" id="id_start_time" class="hire-form-input" value="{{ values.start_time }}" required>
+        <input type="text" name="start_time" id="id_start_time" class="hire-form-input"
+               value="{{ values.start_time }}" placeholder="чч:мм" maxlength="5" required>
         {% if errors.start_time %}<p class="form-error">{{ errors.start_time }}</p>{% endif %}
     </div>
     <div class="hire-form-field">
         <label for="id_end_time">Окончание:</label>
-        <input type="time" name="end_time" id="id_end_time" class="hire-form-input" value="{{ values.end_time }}" required>
+        <input type="text" name="end_time" id="id_end_time" class="hire-form-input"
+               value="{{ values.end_time }}" placeholder="чч:мм" maxlength="5" required>
         <small>Если время окончания раньше начала, смена закончится на следующий день.</small>
         {% if errors.end_time %}<p class="form-error">{{ errors.end_time }}</p>{% endif %}
     </div>
@@ -35,7 +47,7 @@
         <button type="submit">Сохранить</button>
         <a href="{% url 'admin_shift_card' field_id=field.pk shift_id=shift.pk %}">Отмена</a>
     {% else %}
-        <button type="submit">Назначить</button>
-        <a href="{% url 'admin_main' field_id=field.pk %}">Отмена</a>
+        <button type="submit"{% if assigned or not jobs %} disabled{% endif %}>Назначить</button>
+        <a href="{% url 'admin_requirements' field_id=field.pk %}">К потребностям</a>
     {% endif %}
 {% endblock %}

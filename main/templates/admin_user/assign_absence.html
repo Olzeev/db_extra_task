@@ -14,13 +14,13 @@
     <div class="hire-form-field">
         <label for="id_start_date">Первый день отсутствия:</label>
         <input type="text" name="start_date" id="id_start_date" class="hire-form-input"
-               value="{{ values.start_date }}" placeholder="дд/мм/гггг" maxlength="10" required>
+               value="{{ values.start_date }}" placeholder="дд.мм.гггг" maxlength="10" required>
         {% if errors.start_date %}<p class="form-error">{{ errors.start_date }}</p>{% endif %}
     </div>
     <div class="hire-form-field">
         <label for="id_end_date">Последний день отсутствия:</label>
         <input type="text" name="end_date" id="id_end_date" class="hire-form-input"
-               value="{{ values.end_date }}" placeholder="дд/мм/гггг" maxlength="10" required>
+               value="{{ values.end_date }}" placeholder="дд.мм.гггг" maxlength="10" required>
         {% if errors.end_date %}<p class="form-error">{{ errors.end_date }}</p>{% endif %}
     </div>
     <div class="hire-form-field">

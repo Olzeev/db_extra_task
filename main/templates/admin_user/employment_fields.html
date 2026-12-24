@@ -1,3 +1,14 @@
+{% if contract_types %}
+<div class="hire-form-field">
+    <label for="id_contract_type">Вид трудового договора</label>
+    <select name="contract_type" id="id_contract_type" class="hire-form-input" required>
+        {% for value, label in contract_types %}
+            <option value="{{ value }}"{% if value == values.contract_type %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+    </select>
+    {% if errors.contract_type %}<p class="form-error">{{ errors.contract_type }}</p>{% endif %}
+</div>
+{% endif %}
 <div class="hire-form-field">
     <label for="id_position">Должность</label>
     <select name="position" id="id_position" class="hire-form-input" required>
@@ -38,12 +49,18 @@
 <div class="hire-form-field">
     <label for="id_assumption_dt">Дата начала работы</label>
     <input type="text" name="assumption_dt" id="id_assumption_dt" class="hire-form-input"
-           value="{{ values.assumption_dt }}" placeholder="дд/мм/гггг" maxlength="10" required>
+           value="{{ values.assumption_dt }}" placeholder="дд.мм.гггг" maxlength="10" required>
     {% if errors.assumption_dt %}<p class="form-error">{{ errors.assumption_dt }}</p>{% endif %}
 </div>
 <div class="hire-form-field">
     <label for="id_expiration_dt">Дата окончания работы</label>
+    <label class="hire-form-checkbox">
+        <input type="checkbox" name="indefinite" value="1" data-expiration-date="id_expiration_dt"
+               {% if values.indefinite %}checked{% endif %}>
+        Бессрочное трудоустройство
+    </label>
     <input type="text" name="expiration_dt" id="id_expiration_dt" class="hire-form-input"
-           value="{{ values.expiration_dt }}" placeholder="дд/мм/гггг" maxlength="10" required>
+           value="{{ values.expiration_dt }}" placeholder="дд.мм.гггг" maxlength="10"
+           {% if values.indefinite %}disabled{% endif %}>
     {% if errors.expiration_dt %}<p class="form-error">{{ errors.expiration_dt }}</p>{% endif %}
 </div>

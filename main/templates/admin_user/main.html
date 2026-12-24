@@ -9,8 +9,8 @@
 {% block content %}
     <div class="employee-list-block">
         <h1>Рабочие смены</h1>
-        <a class="employee-tile employee-tile-hire" href="{% url 'admin_assign_shift' field_id=field.pk %}">
-            <h3 class="employee-tile-title">Назначить смену</h3>
+        <a class="employee-tile employee-tile-hire" href="{% url 'admin_requirements' field_id=field.pk %}">
+            <h3 class="employee-tile-title">Потребность в сотрудниках</h3>
         </a>
         <a class="employee-tile employee-tile-hire" href="{% url 'admin_assign_absence' field_id=field.pk %}">
             <h3 class="employee-tile-title">Назначить отсутствие</h3>
@@ -75,12 +75,12 @@
                             {% else %}
                                 <span>
                                     {{ entry.start|time:'H:i' }}–{{ entry.end|time:'H:i' }}
-                                    {% if entry.end.date != entry.start.date %}({{ entry.end|date:'d/m' }}){% endif %}
+                                    {% if entry.end.date != entry.start.date %}({{ entry.end|date:'d.m' }}){% endif %}
                                 </span>
                             {% endif %}
                         </div>
                         {% if entry.is_absence %}
-                            <div class="employee-tile-details">{{ entry.start|date:'d/m/Y' }} — {{ entry.last_day }}</div>
+                            <div class="employee-tile-details">{{ entry.start|date:'d.m.Y' }} — {{ entry.last_day }}</div>
                         {% endif %}
                     </a>
                 {% empty %}

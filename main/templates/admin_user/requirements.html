@@ -1,0 +1,40 @@
+{% extends "admin_user/header.html" %}
+{% load static %}
+
+{% block title %}Потребность в сотрудниках{% endblock %}
+
+{% block extra_css %}
+    <link rel="stylesheet" href="{% static 'main/css/admin/employees_list.css' %}">
+{% endblock %}
+
+{% block content %}
+    <section class="employee-list-block">
+        <h1>Потребность в сотрудниках</h1>
+        <form method="post" class="list-filters">
+            {% csrf_token %}
+            {% for form_field in form %}
+                <div>
+                    <label for="{{ form_field.id_for_label }}">{{ form_field.label }}{{ form_field }}</label>
+                    {{ form_field.errors }}
+                </div>
+            {% endfor %}
+            <button type="submit">Создать потребность</button>
+        </form>
+
+        {% for requirement in requirements %}
+            <div class="employee-tile">
+                <h3 class="employee-tile-title">№{{ requirement.pk }} · {{ requirement.position.position_name }}</h3>
+                <div class="employee-tile-details">
+                    <span>{{ requirement.start_dt|date:'d.m.Y H:i' }} — {{ requirement.end_dt|date:'d.m.Y H:i' }}</span>
+                    {% if requirement.assigned %}
+                        <span>Сотрудник назначен</span>
+                    {% else %}
+                        <a href="{% url 'admin_assign_requirement' field_id=field.pk requirement_id=requirement.pk %}">Назначить сотрудника</a>
+                    {% endif %}
+                </div>
+            </div>
+        {% empty %}
+            <p>Потребностей пока нет.</p>
+        {% endfor %}
+    </section>
+{% endblock %}

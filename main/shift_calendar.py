@@ -42,7 +42,7 @@ def field_calendar(field, requested_day, *, search="", kind="", position_id=""):
         periods = []
         for job_start, job_end, job_position, position_name in jobs[absence.employee_id]:
             period_start = max(start.date(), job_start)
-            period_end = min(last_day, job_end)
+            period_end = min(last_day, job_end) if job_end is not None else last_day
             if period_start <= period_end:
                 periods.append((period_start, period_end, job_position, position_name))
                 first = min(first, period_start)

@@ -17,7 +17,8 @@
     <div class="hire-form-field">{{ employee.employee_name }}</div>
     <p class="hire-form-field">
         Текущее трудоустройство: {{ current_employment.position.position_name }} —
-        {{ current_employment.field.field_name }} (до {{ current_employment.expiration_dt }})
+        {{ current_employment.field.field_name }} · {{ current_employment.get_contract_type_display }}
+        ({% if current_employment.expiration_dt %}до {{ current_employment.expiration_dt }}{% else %}бессрочно{% endif %})
     </p>
     {% if confirm_transfer %}
         <noscript><p class="hire-form-field form-error">Для подтверждения досрочного перевода включите JavaScript.</p></noscript>
