@@ -1,0 +1,61 @@
+{% extends "admin_user/header.html" %}
+{% load static %}
+
+{% block title %}Штатный план{% endblock %}
+
+{% block extra_css %}
+    <link rel="stylesheet" href="{% static 'main/css/admin/employees_list.css' %}">
+{% endblock %}
+
+{% block content %}
+    <section class="employee-list-block">
+        <h1>Штатный план</h1>
+        <form method="post" class="list-filters">
+            {% csrf_token %}
+            {% for form_field in form %}
+                <div>
+                    <label for="{{ form_field.id_for_label }}">{{ form_field.label }}{{ form_field }}</label>
+                    {{ form_field.errors }}
+                </div>
+            {% endfor %}
+            <button type="submit">Сохранить план</button>
+        </form>
+
+        {% if plans %}
+            <div class="staffing-table-wrap">
+                <table class="staffing-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">Месторождение</th>
+                            <th scope="col">Должность</th>
+                            <th scope="col">По плану</th>
+                            <th scope="col">Работают</th>
+                            <th scope="col">Нужно нанять</th>
+                            <th scope="col">Приём</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for plan in plans %}
+                            <tr>
+                                <td>{{ plan.field.field_name }}</td>
+                                <td>{{ plan.position.position_name }}</td>
+                                <td>{{ plan.target_count }}</td>
+                                <td>{{ plan.current_count }}</td>
+                                <td>{{ plan.vacancies }}</td>
+                                <td>
+                                    {% if plan.vacancies %}
+                                        <a href="{% url 'admin_hire_employee' %}?field_id={{ plan.field_id }}&amp;position_id={{ plan.position_id }}">Принять</a>
+                                    {% else %}
+                                        —
+                                    {% endif %}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p>Штатный план пока пуст.</p>
+        {% endif %}
+    </section>
+{% endblock %}

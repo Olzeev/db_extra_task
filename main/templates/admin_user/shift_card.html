@@ -12,7 +12,7 @@
     <h1>Карточка смены</h1>
     <div class="hire-form-field">
         <strong>{{ shift.employee.employee_name }}</strong>
-        <div>{{ shift.requirement.position.position_name }} · {{ field.field_name }}</div>
+        <div>{{ shift.work_position.position_name }} · {{ field.field_name }}</div>
         <p>{{ shift.shift_start_dt }} — {{ shift.shift_end_dt }}</p>
     </div>
     <form method="post" class="hire-form-actions"

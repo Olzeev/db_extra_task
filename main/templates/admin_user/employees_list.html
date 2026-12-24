@@ -12,6 +12,9 @@
         <a class="employee-tile employee-tile-hire" href="{% url 'admin_hire_employee' %}{% if field %}?field_id={{ field.pk }}{% endif %}">
             <h3 class="employee-tile-title">Принять сотрудника на работу</h3>
         </a>
+        <a class="employee-tile employee-tile-hire" href="{% url 'admin_staffing_plan' %}{% if field %}?field_id={{ field.pk }}{% endif %}">
+            <h3 class="employee-tile-title">Штатный план</h3>
+        </a>
         <nav class="list-tabs" aria-label="Список сотрудников">
             <a href="{% querystring scope='active' %}"{% if scope == 'active' %} aria-current="page"{% endif %}>Действующие</a>
             <a href="{% querystring scope='all' %}"{% if scope == 'all' %} aria-current="page"{% endif %}>Все сотрудники</a>

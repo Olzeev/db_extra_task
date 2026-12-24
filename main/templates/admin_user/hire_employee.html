@@ -65,7 +65,10 @@
             {% if errors.email %}<p class="form-error">{{ errors.email }}</p>{% endif %}
         </div>
     {% endif %}
-    {% if not edit_employee %}{% include "admin_user/employment_fields.html" %}{% endif %}
+    {% if not edit_employee %}
+        <a class="hire-form-field" href="{% url 'admin_staffing_plan' %}{% if field %}?field_id={{ field.pk }}{% endif %}">Штатный план</a>
+        {% include "admin_user/employment_fields.html" %}
+    {% endif %}
     <div class="hire-form-actions">
         <button type="submit">{% if edit_employee %}Сохранить{% else %}Принять{% endif %}</button>
         {% if card_url %}

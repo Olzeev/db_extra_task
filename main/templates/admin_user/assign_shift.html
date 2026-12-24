@@ -5,15 +5,17 @@
 {% block form_heading %}{% if shift %}Редактировать смену{% else %}Назначить смену{% endif %}{% endblock %}
 
 {% block form_intro %}
-    <p class="hire-form-field">
-        Потребность №{{ requirement.pk }} · {{ requirement.position.position_name }}<br>
-        {{ requirement.start_dt|date:'d.m.Y H:i' }} — {{ requirement.end_dt|date:'d.m.Y H:i' }}
-    </p>
+    {% if requirement %}
+        <p class="hire-form-field">
+            Заявка №{{ requirement.pk }} · {{ requirement.position.position_name }}<br>
+            {{ requirement.start_dt|date:'d.m.Y H:i' }} — {{ requirement.end_dt|date:'d.m.Y H:i' }}
+        </p>
+    {% endif %}
     {% if assigned and not errors.general %}
-        <p class="hire-form-field form-error">По этой потребности уже назначен сотрудник.</p>
+        <p class="hire-form-field form-error">По этой заявке уже назначен сотрудник.</p>
     {% endif %}
     {% if not jobs %}
-        <p class="hire-form-field">На эту должность в указанный период нет сотрудников.</p>
+        <p class="hire-form-field">{% if requirement %}На эту должность в указанный период нет сотрудников.{% else %}На месторождении нет сотрудников для назначения смены.{% endif %}</p>
     {% endif %}
     {% if shift and not values.employment %}
         <p class="hire-form-field">Текущий сотрудник: {{ shift.employee.employee_name }}. Выберите трудоустройство для этой смены.</p>
@@ -48,6 +50,10 @@
         <a href="{% url 'admin_shift_card' field_id=field.pk shift_id=shift.pk %}">Отмена</a>
     {% else %}
         <button type="submit"{% if assigned or not jobs %} disabled{% endif %}>Назначить</button>
-        <a href="{% url 'admin_requirements' field_id=field.pk %}">К потребностям</a>
+        {% if requirement %}
+            <a href="{% url 'admin_requirements' field_id=field.pk %}">К заявкам</a>
+        {% else %}
+            <a href="{% url 'admin_main' field_id=field.pk %}">К сменам</a>
+        {% endif %}
     {% endif %}
 {% endblock %}

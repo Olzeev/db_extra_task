@@ -1,7 +1,7 @@
 {% extends "admin_user/header.html" %}
 {% load static %}
 
-{% block title %}Потребность в сотрудниках{% endblock %}
+{% block title %}Заявки на смены{% endblock %}
 
 {% block extra_css %}
     <link rel="stylesheet" href="{% static 'main/css/admin/employees_list.css' %}">
@@ -9,7 +9,7 @@
 
 {% block content %}
     <section class="employee-list-block">
-        <h1>Потребность в сотрудниках</h1>
+        <h1>Заявки на смены</h1>
         <form method="post" class="list-filters">
             {% csrf_token %}
             {% for form_field in form %}
@@ -18,9 +18,13 @@
                     {{ form_field.errors }}
                 </div>
             {% endfor %}
-            <button type="submit">Создать потребность</button>
+            <button type="submit">Создать заявку</button>
         </form>
 
+        <nav class="list-tabs" aria-label="Заявки на смены">
+            <a href="{% querystring scope=None %}"{% if not show_all %} aria-current="page"{% endif %}>Открытые</a>
+            <a href="{% querystring scope='all' %}"{% if show_all %} aria-current="page"{% endif %}>Все заявки</a>
+        </nav>
         {% for requirement in requirements %}
             <div class="employee-tile">
                 <h3 class="employee-tile-title">№{{ requirement.pk }} · {{ requirement.position.position_name }}</h3>
@@ -34,7 +38,7 @@
                 </div>
             </div>
         {% empty %}
-            <p>Потребностей пока нет.</p>
+            <p>{% if show_all %}Заявок пока нет.{% else %}Открытых заявок нет.{% endif %}</p>
         {% endfor %}
     </section>
 {% endblock %}

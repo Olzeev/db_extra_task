@@ -28,7 +28,7 @@
     min-width: 0;
 }
 
-.list-filters :is(input[type="search"], input[type="datetime-local"], select, button) {
+.list-filters :is(input, select, button) {
     min-height: 36px;
     max-width: 100%;
     font: inherit;
@@ -70,4 +70,19 @@
 
 .employee-tile-birth-date {
     white-space: nowrap;
+}
+
+.staffing-table-wrap {
+    overflow-x: auto;
+}
+
+.staffing-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.staffing-table :is(th, td) {
+    padding: 10px;
+    border-bottom: 1px solid #ccc;
+    text-align: left;
 }

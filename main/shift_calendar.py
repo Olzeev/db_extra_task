@@ -10,7 +10,7 @@ from .models_mssql import Absence, CareerPosition, Employment, WorkShift
 def field_calendar(field, requested_day, *, search="", kind="", position_id=""):
     now = timezone.localtime()
     today = now.date()
-    shifts = WorkShift.objects.using("mssql").filter(requirement__field=field)
+    shifts = WorkShift.objects.using("mssql").for_field(field.pk)
     bounds = shifts.aggregate(first=Min("shift_dt"), last=Max("shift_dt"))
     first = min(today, bounds["first"] or today)
     last = max(today, bounds["last"] or today)
@@ -21,6 +21,7 @@ def field_calendar(field, requested_day, *, search="", kind="", position_id=""):
         CareerPosition.objects.using("mssql").filter(
             Q(pk__in=field_jobs.values("position_id"))
             | Q(pk__in=shifts.values("requirement__position_id"))
+            | Q(pk__in=shifts.filter(requirement__isnull=True).values("position_id"))
         ).order_by("position_name").values_list("pk", "position_name")
     )
     selected_position = next((pk for pk, _ in positions if str(pk) == position_id), None)
@@ -72,16 +73,16 @@ def field_calendar(field, requested_day, *, search="", kind="", position_id=""):
     if kind != "absence":
         page_shifts = shifts.filter(shift_dt__range=(start_day, end_day))
         if selected_position is not None:
-            page_shifts = page_shifts.filter(requirement__position_id=selected_position)
+            page_shifts = page_shifts.for_position(selected_position)
         for shift in page_shifts.select_related(
-            "employee", "requirement__position",
+            "employee", "position", "requirement__position",
         ).order_by("shift_start_dt", "shift_end_dt", "pk"):
             start = timezone.localtime(shift.shift_start_dt)
             end = timezone.localtime(shift.shift_end_dt)
             days[shift.shift_dt].append({
                 "shift_id": shift.pk,
                 "name": shift.employee.employee_name,
-                "position": shift.requirement.position.position_name,
+                "position": shift.work_position.position_name,
                 "start": start,
                 "end": end,
                 "is_past": end <= now,
